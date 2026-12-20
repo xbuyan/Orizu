@@ -2,26 +2,160 @@
 
 A dead man's switch for evidence and secrets, built on Shamir's Secret Sharing.
 
-Orizu holds no automated trust: shares are held by human guardians, not
-servers, and release only follows failure to prove continued, active control
-— not a passive device heartbeat. On trigger, Orizu feeds conditional release
-into [Sentinel](https://github.com/xbuyan/sentinel)'s evidence escrow.
+Orizu holds no automated trust: the key that opens your evidence is split
+among human guardians, and it is rebuilt only when enough of them choose to
+act together. A guardian is alerted by silence, not by a device heartbeat:
+the owner proves they are still in control by typing a passphrase.
 
-Third project in a sequential security infrastructure roadmap:
-Kinga → [Aegis](https://github.com/xbuyan/aegis) → Orizu → Sentinel → Deni → Msafiri.
+Orizu is the third project in a sequential security roadmap:
+Kinga → [Aegis](https://github.com/xbuyan/aegis) → Orizu →
+[Sentinel](https://github.com/xbuyan/sentinel). Aegis timestamps evidence,
+Orizu decides who may release the key, and Sentinel encrypts and decrypts
+the evidence itself. Orizu uses
+[sharekit](https://github.com/xbuyan/sharekit) for its Shamir math.
 
 ## Status
 
-Early scaffold. No components built yet.
+Experimental and not independently audited. The core flow works and is
+covered by tests, but several gaps below matter for real use, and one of
+them (guardians never seeing OVERDUE through the real relay) means the
+silence detection is not yet reliable. Read "Limits and planned fixes"
+before trusting Orizu with anything.
 
-## Design principles
+## What is built
 
-- **Guardians, not infrastructure.** Shares are held by people who must act,
-  not automated custody that could release at the wrong time or to the wrong
-  party.
-- **Active proof of life, not a heartbeat.** "Checked in" must require
-  something that demonstrates it's genuinely you — a passive device signal
-  can keep pinging even after the device itself is seized or compromised.
+| Piece | What it does |
+| --- | --- |
+| `orizu` | The owner's tool: `init`, `checkin`, `status`, `distribute`, `retry`, `rotate`. |
+| `orizu-guardian` | The guardian's tool: `keygen`, `poll`, `recover`. |
+| `orizu-relay` | A small HTTP relay that stores sealed alerts for guardians to fetch. It cannot read them. |
+
+How it works:
+
+1. The owner lists guardians and a threshold k in `~/.orizu/config.json`
+   (2 to 255 guardians; k from 2 up to the number of guardians).
+2. `orizu distribute` generates a NaCl keypair, splits the private key into
+   one Shamir share per guardian (any k rebuild it), seals each share to that
+   guardian's public key, and posts it through the relay. The private key is
+   never written to disk on the owner's machine. The public key is saved to
+   `~/.orizu/evidence-pubkey.json` and is used to encrypt evidence.
+3. Each successful `orizu checkin` sends every guardian a sealed liveness
+   alert. Typing the separate duress passphrase looks identical on screen
+   but sends a duress alert instead.
+4. `orizu-guardian poll` fetches and opens a guardian's alerts, saves the
+   share to `~/.orizu-guardian/share.json`, and reports duress and overdue
+   status. It is observation only; nothing is released automatically.
+5. When k guardians decide to release, they bring their `share.json` files
+   together and run `orizu-guardian recover`. It checks that the shares agree
+   and that the rebuilt key matches the fingerprint, then prints the key
+   (and nothing else) to stdout so it can be piped into Sentinel.
+
+Before any share is sent, `orizu distribute` and `orizu rotate` print what
+the chosen k-of-n means: how many guardians can release without you, and how
+many lost shares destroy the evidence forever. They also require you to type
+`yes` after confirming each guardian's public-key fingerprint over a separate
+channel.
+
+## Quick start
+
+Requires Go 1.26.4 or newer.
+
+```
+go build ./cmd/orizu ./cmd/orizu-guardian ./cmd/orizu-relay
+```
+
+1. **Relay** (any machine the owner and guardians can reach). Real use needs
+   TLS and a shared POST token:
+   `orizu-relay -autocert-domain relay.example.org -post-token-file token.txt`.
+   For local testing only: `orizu-relay -insecure-http -post-token test`.
+2. **Each guardian**: run `orizu-guardian keygen`. Give the owner the guardian
+   ID, public key and fingerprint.
+3. **Owner**: write `~/.orizu/config.json`:
+
+   ```json
+   {
+     "relay_url": "https://relay.example.org",
+     "post_token": "same token the relay was started with",
+     "threshold": 2,
+     "guardians": [
+       { "id": "alice", "pub_key": "<base64 from keygen>" },
+       { "id": "bram",  "pub_key": "<base64 from keygen>" },
+       { "id": "chidi", "pub_key": "<base64 from keygen>" }
+     ]
+   }
+   ```
+
+   Leave out `threshold` and it equals the number of guardians (every guardian
+   must cooperate), which is how every earlier Orizu version behaved.
+4. **Owner**: `orizu init` (sets the normal and duress passphrases), then
+   `orizu distribute`.
+5. **Each guardian**: run `orizu-guardian poll` soon after distribution (see
+   the 30-day limit below) and keep running it regularly.
+6. **Owner**: `orizu checkin` at least every 30 days (a 7-day grace period
+   follows). `orizu status` shows the deadline; `orizu retry` resends
+   notifications that failed to reach the relay.
+7. **Encrypting evidence** is Sentinel's job:
+   `sentinel encrypt <evidence> ~/.orizu/evidence-pubkey.json <sealed>`.
+
+### Releasing evidence
+
+Exactly k guardians bring their `share.json` files together (in person, on a
+call, any channel they trust) and run, on one machine:
+
+```
+orizu-guardian recover a.json b.json | sentinel decrypt sealed - evidence.out
+```
+
+`recover` needs exactly k files, no more. The key goes through the pipe and
+never appears in a command line. To open evidence with the plain `age` tool
+instead of Sentinel:
+
+```
+orizu-guardian recover a.json b.json | sentinel age-identity - > key.txt
+age -d -i key.txt -o evidence.out sealed
+```
+
+That writes the key to `key.txt`, so delete it afterwards.
+
+### Compatibility
+
+Shares written by earlier Orizu versions (no `threshold` field) are treated
+as 3-of-3 and still recover; a test pins payloads written by the old code.
+Rotation does not migrate existing evidence: anything encrypted under the old
+public key stays openable only with the old key (see Limits).
+
+## Limits and planned fixes
+
+Every gap known today, paired with what is planned. "Planned" means decided;
+"Proposed" means a fix is outlined here but not yet decided or built. Items
+marked "from code reading" were found by reading the source and have not yet
+been reproduced with a test.
+
+| Gap | Why it matters | Fix |
+| --- | --- | --- |
+| Any k guardians can release at any moment. `recover` does not check overdue status, and nothing delays a release or lets the owner veto it. | Colluding or coerced guardians can release evidence while the owner is alive and well. Choosing k and guardians who cannot be pressured together is the only defence today. | **Planned:** a delayed release that the owner or an alternate can veto, tied to Orizu's trigger. A design document comes before any code. |
+| Guardians never see OVERDUE through the real relay (from code reading). The relay hides alerts after 30 days, the overdue deadline is 37 days, and `poll` keeps no history. | Once the owner has been silent for more than 30 days, the guardian's `poll` finds no liveness alerts and says "no liveness signal received yet", which it reports as a setup state, not as overdue. The silence the switch exists to detect goes unflagged. The unit tests pass because they use made-up timestamps. | **Proposed:** `poll` stores the latest liveness time it has seen in a local file, a regression test runs the real relay store against the real deadline, and the relay's default expiry is raised above check-in interval plus grace. |
+| A share delivered through the relay expires after 30 days if the guardian has not polled (from code reading). | A guardian who polls late never receives their share. `distribute` refuses to run twice, so the owner would have to run `rotate`. | **Proposed:** guardians poll promptly after distribution, the relay keeps unfetched records longer, and guardians send an acknowledgement so the owner learns each share arrived. `orizu status` does not show this today. |
+| Alerts are not signed (from code reading). `config.json` holds the relay's POST token and the guardians' public keys in plain text. | Someone who seizes the owner's device can read both and craft a valid liveness alert without knowing the passphrase, keeping guardians believing the owner is fine. They can also fake duress. | **Proposed:** sign alerts with an owner key that only unlocks with the check-in passphrase. Needs design, because the duress passphrase must still work. |
+| Check-in is passphrase only. `state.json` holds bcrypt hashes. | Someone with the file can guess passphrases offline, and a captured passphrase is enough to check in. | **Proposed:** a memory-hard hash and an optional second factor. Until then, use long passphrases. |
+| Guardian files are not encrypted at rest. | `key.json` (the guardian's private key) and `share.json` are plain JSON. Files are written with mode 0600, but Windows does not enforce those bits, so protection there depends on your profile permissions and disk encryption. | **Proposed:** encrypt both files under a guardian passphrase. |
+| Relay limits. A single relay instance. Reads need no token, so anyone who knows a guardian ID can see that alerts exist and when (not what they say). Expired records are hidden but not deleted from disk. A per-IP rate limit with a burst of 20 may throttle check-ins and distribution beyond roughly 20 guardians (from code reading, untested). | Silence cannot be told apart from a relay outage, and metadata leaks. Large guardian sets may not work smoothly. | **Proposed:** delete expired records, scale the rate limit with the guardian count, and support more than one relay. |
+| Guardian key exchange is trust on first use. | A swapped public key would send a guardian's share to an attacker. The fingerprint gate forces you to look at each fingerprint, but cannot make you compare it over a second channel. | No code fix exists. The gate is the mitigation; the comparison is on you. |
+| Rotation cannot revoke old shares or migrate old evidence. | Old guardians can still combine old shares, and evidence under the old key stays openable only with it. Asking old guardians to delete their share is trust, not enforcement. | Migration is manual (recover the old key, `sentinel decrypt`, `sentinel encrypt` to the new public key). **Proposed:** a documented, tested migration procedure. |
+| No continuous integration. | Nothing runs the tests automatically on push. | **Proposed:** a GitHub Actions workflow running `go vet` and `go test`. |
+
+See [THREAT_MODEL.md](THREAT_MODEL.md) for the reasoning behind each choice.
+
+## Development
+
+```
+go vet ./...
+go test ./...
+```
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 
 ## License
 

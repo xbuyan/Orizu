@@ -1,20 +1,22 @@
-# Threat Model (draft — pre-build)
+# Threat Model
 
-This file will track deliberate deferrals and trust assumptions as Orizu is
-built, following the same practice as Aegis's THREAT_MODEL.md.
+Deliberate decisions, mitigations and accepted gaps, following the same
+practice as Aegis's THREAT_MODEL.md. The README's "Limits and planned fixes"
+table pairs each gap with its fix; this file keeps the reasoning.
 
-## Decided so far
+## Decided
 
 - **Guardian custody over automated custody.** Shares are held by human
   guardians rather than servers or automated systems. Rationale: a fully
   automated release mechanism risks firing at the wrong time, or releasing
   to the wrong or least-relevant party. This trades convenience for requiring
   a human judgment call at the moment of release.
-- **Active proof-of-life requirement.** A "checked in" state must be backed
-  by active proof that it is genuinely the owner, not a passive device
-  heartbeat — a device that is seized but still powered/connected could
-  otherwise keep signaling "alive" after compromise. The exact mechanism for
-  this proof is not yet designed.
+- **Active proof of life.** A "checked in" state is backed by the owner typing
+  a passphrase, not by a passive device heartbeat: a device that is seized
+  but still powered could otherwise keep signalling "alive". The owner also
+  sets a duress passphrase that looks identical on screen but alerts guardians.
+  The interval is 30 days with a 7-day grace period. Passphrase only, with no
+  second factor, was chosen for use under stress or poor connectivity.
 - **Guardian threshold: configurable k-of-n, defaulting to every guardian.**
   The config's `threshold` says how many guardians must act together to
   rebuild the key; with no `threshold` it equals the number of guardians (the
@@ -27,32 +29,39 @@ built, following the same practice as Aegis's THREAT_MODEL.md.
   a release by k guardians; that is a planned design (a delayed release the
   owner can cancel).
 
-## Open questions (not yet resolved)
+## Mitigated since the first draft
 
-- What constitutes "active proof of life" (mechanism TBD)
-- Check-in interval and grace period
-- How trigger state hands off into Sentinel's escrow
+- **Relay spam.** Posting needs a shared token and every request is
+  rate-limited per IP. Reading stays unauthenticated on purpose, so guardians
+  need no secret; the cost is the metadata leak listed below.
+- **TLS.** The relay serves HTTPS with automatic Let's Encrypt certificates
+  or a supplied certificate, and refuses to start without TLS unless
+  `-insecure-http` is passed explicitly.
+- **Substituted guardian keys.** Public-key exchange is still trust on first
+  use, but `distribute` and `rotate` print every guardian's fingerprint and
+  refuse to continue unless the owner types `yes`.
+- **Lost notifications.** Failed alerts go into a retry queue (kept up to 37
+  days) and are resent on the next check-in or `orizu retry`.
 
-## Accepted gaps (deliberate deferrals)
+## Open gaps (details and planned fixes are in the README)
 
-- **Relay has no sender authentication.** Alerts are anonymously sealed by
-  design (no sender identity to check), so the relay cannot distinguish a
-  genuine alert from spam aimed at a known guardian public key. A forged
-  blob only wastes a guardian's attention on a failed decryption — it
-  cannot be read or forged as real content — but this remains an
-  unhardened spam/DoS surface.
-- **No TLS on the relay.** Needed before any real deployment: even though
-  payloads are opaque, plain HTTP still leaks metadata (which guardian ID
-  is being posted to or polled, and when) to anyone observing the
-  connection.
-- **Guardian public-key exchange is trust-on-first-use, not cryptographically
-  enforced.** `orizu-guardian keygen` asks the guardian to share their
-  public key with the owner "over a channel you already trust," but
-  nothing in the code verifies that channel or detects a substituted key.
-  An attacker who intercepts the exchange and swaps in their own public
-  key could receive that guardian's alerts undetected. This is a process
-  discipline, not a guarantee.
-- **Duress alert delivery has no retry.** If the relay is unreachable at
-  the moment of a duress check-in, the alert is silently lost — errors go
-  to stderr only (to preserve the no-visible-difference property on
-  stdout), with no queue or retry mechanism.
+- **Early release by k guardians.** Nothing checks overdue status before
+  `recover`, and nothing delays or vetoes a release.
+- **Overdue detection through the real relay (from code reading, not yet
+  reproduced).** The relay hides alerts after 30 days, the overdue deadline
+  is 37 days, and `orizu-guardian poll` keeps no history, so a long-silent
+  owner shows as "no liveness signal received yet", not OVERDUE.
+- **Share expiry.** An undelivered share vanishes from the relay after 30
+  days, and the owner gets no acknowledgement that guardians received theirs.
+- **Unsigned alerts.** The POST token and guardian public keys sit in
+  `config.json`, so someone with the owner's device can forge liveness or
+  duress alerts without the passphrase.
+- **Offline passphrase guessing.** `state.json` holds bcrypt hashes; a weak
+  passphrase can be guessed by someone who copies the file.
+- **Unencrypted guardian files.** `key.json` and `share.json` are plain JSON
+  (mode 0600, which Windows does not enforce).
+- **Relay metadata and limits.** Anyone who knows a guardian ID can see that
+  alerts exist and when. Expired records are hidden, not deleted. The rate
+  limit may throttle very large guardian sets. One relay is a single point of
+  failure, and its outage looks like owner silence.
+- **Rotation.** Old shares cannot be revoked and old evidence is not migrated.

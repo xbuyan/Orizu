@@ -11,3 +11,7 @@ vendor/
 # Local dev
 .env
 *.local
+# Built binaries (go build in the repo root)
+/orizu
+/orizu-guardian
+/orizu-relay
