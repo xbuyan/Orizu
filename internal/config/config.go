@@ -1,6 +1,6 @@
 // Package config loads Orizu's local configuration: the relay's URL, the
-// shared POST authentication token, and the three guardians' identities
-// and public keys. This is deliberately a single flat JSON file rather
+// shared POST authentication token, the guardians' identities and public
+// keys, and the release threshold (k of n). This is deliberately a single flat JSON file rather
 // than flags or environment variables, since it doesn't change often and
 // is easier to review/back up as one artifact.
 package config
@@ -16,9 +16,13 @@ import (
 	"strings"
 )
 
-// GuardianCount is fixed at the project's 3-of-3 threshold decision. A
-// config with any other number of guardians is rejected — see Load.
-const GuardianCount = 3
+const (
+	// MinGuardians is the smallest guardian set Shamir can split among
+	// (threshold k >= 2, so n >= 2).
+	MinGuardians = 2
+	// MaxGuardians is the largest set one byte of x-coordinate allows.
+	MaxGuardians = 255
+)
 
 // Guardian identifies one guardian: an opaque ID (used as the relay path
 // segment, see internal/relay) and their NaCl box public key.
@@ -39,11 +43,17 @@ type Config struct {
 	RelayURL  string     `json:"relay_url"`
 	PostToken string     `json:"-"`
 	Guardians []Guardian `json:"-"`
+	// Threshold is k: how many guardians must act together to rebuild the
+	// private key. When the file has no "threshold" it defaults to the
+	// number of guardians (every guardian must cooperate), which is
+	// exactly the behaviour of every earlier Orizu version.
+	Threshold int `json:"-"`
 }
 
 type configJSON struct {
 	RelayURL  string         `json:"relay_url"`
 	PostToken string         `json:"post_token"`
+	Threshold int            `json:"threshold,omitempty"`
 	Guardians []guardianJSON `json:"guardians"`
 }
 
@@ -51,7 +61,8 @@ type configJSON struct {
 var (
 	ErrMissingRelayURL    = errors.New("config: relay_url must not be empty")
 	ErrMissingPostToken   = errors.New("config: post_token must not be empty — required to authenticate with the relay, see relay.Server's package doc")
-	ErrWrongGuardianCount = fmt.Errorf("config: exactly %d guardians are required", GuardianCount)
+	ErrWrongGuardianCount = fmt.Errorf("config: between %d and %d guardians are required", MinGuardians, MaxGuardians)
+	ErrInvalidThreshold   = errors.New("config: threshold must be at least 2 and no more than the number of guardians")
 	ErrInvalidPubKey      = errors.New("config: guardian public key must be 32 bytes, base64-encoded")
 	ErrDuplicateGuardian  = errors.New("config: guardian ids must be unique")
 )
@@ -74,8 +85,15 @@ func Load(path string) (*Config, error) {
 	if raw.PostToken == "" {
 		return nil, ErrMissingPostToken
 	}
-	if len(raw.Guardians) != GuardianCount {
+	if len(raw.Guardians) < MinGuardians || len(raw.Guardians) > MaxGuardians {
 		return nil, ErrWrongGuardianCount
+	}
+	threshold := raw.Threshold
+	if threshold == 0 {
+		threshold = len(raw.Guardians)
+	}
+	if threshold < 2 || threshold > len(raw.Guardians) {
+		return nil, ErrInvalidThreshold
 	}
 
 	seen := make(map[string]bool, len(raw.Guardians))
@@ -96,7 +114,7 @@ func Load(path string) (*Config, error) {
 		guardians[i] = Guardian{ID: g.ID, PubKey: pubKey}
 	}
 
-	return &Config{RelayURL: raw.RelayURL, PostToken: raw.PostToken, Guardians: guardians}, nil
+	return &Config{RelayURL: raw.RelayURL, PostToken: raw.PostToken, Guardians: guardians, Threshold: threshold}, nil
 }
 
 // Fingerprint computes a short, human-comparable representation of a
@@ -130,3 +148,21 @@ func (g Guardian) Fingerprint() string {
 	return Fingerprint(g.PubKey)
 }
 
+// TrustLines returns plain-language statements of what this guardian set
+// means for the owner: who can release, and what is lost if shares are
+// lost. They are printed before any share is distributed so the owner
+// chooses k and n knowing both risks.
+func (c *Config) TrustLines() []string {
+	k, n := c.Threshold, len(c.Guardians)
+	lines := []string{
+		fmt.Sprintf("Any %d of your %d guardians, acting together, can rebuild the key and release your evidence without you.", k, n),
+		fmt.Sprintf("Fewer than %d guardians learn nothing about the key.", k),
+	}
+	if k == n {
+		lines = append(lines, "Every guardian must cooperate: if any one of them loses their share, the evidence can never be decrypted by anyone.")
+	} else {
+		lines = append(lines, fmt.Sprintf("If %d or more guardians lose their share, the evidence can never be decrypted by anyone.", n-k+1))
+	}
+	lines = append(lines, fmt.Sprintf("Choose guardians who cannot be pressured or bribed together: if %d of them collude, nothing in Orizu stops an early release.", k))
+	return lines
+}

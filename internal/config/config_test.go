@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/base64"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,8 +97,7 @@ func TestLoad_RejectsWrongGuardianCount(t *testing.T) {
 		"relay_url": "https://relay.example.com",
 		"post_token": "shared-secret-token",
 		"guardians": [
-			{"id": "g1", "pub_key": "`+pk+`"},
-			{"id": "g2", "pub_key": "`+pk+`"}
+			{"id": "g1", "pub_key": "`+pk+`"}
 		]
 	}`)
 
@@ -230,3 +230,67 @@ func TestGuardian_FingerprintMethodMatchesPackageFunction(t *testing.T) {
 	}
 }
 
+func guardiansJSON(n int, pk string) string {
+	var parts []string
+	for i := 1; i <= n; i++ {
+		parts = append(parts, fmt.Sprintf(`{"id": "g%d", "pub_key": "%s"}`, i, pk))
+	}
+	return strings.Join(parts, ",")
+}
+
+func TestLoad_ThresholdDefaultsToAllGuardians(t *testing.T) {
+	pk := validPubKeyBase64()
+	for _, n := range []int{2, 3, 5} {
+		path := writeConfig(t, `{"relay_url":"https://r.example.com","post_token":"t","guardians":[`+guardiansJSON(n, pk)+`]}`)
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatalf("n=%d: %v", n, err)
+		}
+		if cfg.Threshold != n {
+			t.Errorf("n=%d: default threshold = %d, want %d (the old all-must-agree behaviour)", n, cfg.Threshold, n)
+		}
+	}
+}
+
+func TestLoad_ExplicitThreshold(t *testing.T) {
+	pk := validPubKeyBase64()
+	path := writeConfig(t, `{"relay_url":"https://r.example.com","post_token":"t","threshold":3,"guardians":[`+guardiansJSON(5, pk)+`]}`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Threshold != 3 || len(cfg.Guardians) != 5 {
+		t.Fatalf("got k=%d n=%d, want 3 of 5", cfg.Threshold, len(cfg.Guardians))
+	}
+}
+
+func TestLoad_RejectsBadThreshold(t *testing.T) {
+	pk := validPubKeyBase64()
+	for _, k := range []int{1, 4, -1} {
+		path := writeConfig(t, fmt.Sprintf(`{"relay_url":"https://r.example.com","post_token":"t","threshold":%d,"guardians":[%s]}`, k, guardiansJSON(3, pk)))
+		if _, err := Load(path); err != ErrInvalidThreshold {
+			t.Errorf("threshold %d of 3: err = %v, want ErrInvalidThreshold", k, err)
+		}
+	}
+}
+
+func TestTrustLines_NameBothRisks(t *testing.T) {
+	pk := validPubKeyBase64()
+	path := writeConfig(t, `{"relay_url":"https://r.example.com","post_token":"t","threshold":3,"guardians":[`+guardiansJSON(5, pk)+`]}`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	text := strings.Join(cfg.TrustLines(), "\n")
+	for _, want := range []string{"Any 3 of your 5 guardians", "If 3 or more guardians lose their share", "collude"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("trust lines missing %q:\n%s", want, text)
+		}
+	}
+
+	path = writeConfig(t, `{"relay_url":"https://r.example.com","post_token":"t","guardians":[`+guardiansJSON(3, pk)+`]}`)
+	cfg, _ = Load(path)
+	if !strings.Contains(strings.Join(cfg.TrustLines(), "\n"), "if any one of them loses their share") {
+		t.Error("3-of-3 trust lines must say that losing any one share is unrecoverable")
+	}
+}

@@ -3,19 +3,20 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 
 	"github.com/xbuyan/orizu/internal/recovery"
 )
 
-// runRecover combines exactly 3 guardians' saved share payloads — however
+// runRecover combines k guardians' saved share payloads — however
 // they were physically brought together — into the original release
 // secret, with the fingerprint integrity check described in
 // internal/recovery.
 //
 // This deliberately does not attempt to fetch the other two guardians'
-// shares over any network. Bringing three independently-held shares into
+// shares over any network. Bringing k independently-held shares into
 // one place for a ceremony like this is inherently a human, out-of-band
 // step (in person, a call, a trusted messenger) — the same category of
 // gap Kinga's recovery flow already accepted ("no built-in mechanism for
@@ -37,18 +38,20 @@ import (
 //
 // Usage:
 //
-//	orizu-guardian recover <payload1.json> <payload2.json> <payload3.json>
+//	orizu-guardian recover <payload1.json> <payload2.json> ... <payloadK.json>
 //
 // Each file is the contents of one guardian's ~/.orizu-guardian/share.json.
+// Supply exactly k files, where k is the threshold written into the
+// payloads (payloads from earlier versions are 3-of-3, so three files).
 // Piped usage (recommended, avoids the key ever touching argv or disk):
 //
-//	orizu-guardian recover p1.json p2.json p3.json | sentinel decrypt sealed.json - output.txt
+//	orizu-guardian recover p1.json p2.json ... | sentinel decrypt sealed.json - output.txt
 func runRecover() error {
-	if len(os.Args) != 5 {
-		return fmt.Errorf("usage: orizu-guardian recover <payload1.json> <payload2.json> <payload3.json>")
+	if len(os.Args) < 4 {
+		return fmt.Errorf("usage: orizu-guardian recover <payload1.json> <payload2.json> ... <payloadK.json> (exactly k files; k is stored in each payload)")
 	}
 
-	paths := os.Args[2:5]
+	paths := os.Args[2:]
 	payloads := make([]recovery.SharePayload, len(paths))
 	for i, path := range paths {
 		data, err := os.ReadFile(path)
@@ -61,6 +64,9 @@ func runRecover() error {
 	}
 
 	secret, err := recovery.Recover(payloads)
+	if errors.Is(err, recovery.ErrWrongPayloadCount) {
+		return fmt.Errorf("recovery failed: this set needs exactly %d payload files and you supplied %d", payloads[0].K(), len(payloads))
+	}
 	if err != nil {
 		return fmt.Errorf("recovery failed: %w", err)
 	}
@@ -68,11 +74,10 @@ func runRecover() error {
 	fmt.Fprintln(os.Stderr, "Recovery successful.")
 	fmt.Fprintln(os.Stderr, "The reconstructed key is printed to STDOUT ONLY, nothing else — pipe it")
 	fmt.Fprintln(os.Stderr, "directly into `sentinel decrypt ... -` rather than copying it manually:")
-	fmt.Fprintln(os.Stderr, "  orizu-guardian recover p1.json p2.json p3.json | sentinel decrypt sealed.json - output.txt")
+	fmt.Fprintln(os.Stderr, "  orizu-guardian recover p1.json p2.json ... | sentinel decrypt sealed.json - output.txt")
 	fmt.Fprintln(os.Stderr, "This tool never writes the key to disk itself.")
 
 	// The ONLY line on stdout. Nothing else must ever go here.
 	fmt.Println(base64.StdEncoding.EncodeToString(secret))
 	return nil
 }
-

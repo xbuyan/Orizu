@@ -15,12 +15,17 @@ built, following the same practice as Aegis's THREAT_MODEL.md.
   heartbeat — a device that is seized but still powered/connected could
   otherwise keep signaling "alive" after compromise. The exact mechanism for
   this proof is not yet designed.
-- **Guardian threshold: 3-of-3.** All three guardians must act to trigger
-  release — a deliberately higher bar than Kinga's 2-of-3 recovery threshold.
-  For a dead-man's-switch, a false or coerced trigger is a worse failure mode
-  than requiring full guardian consensus; this trades resilience against a
-  single unreachable guardian for resistance to a single compromised or
-  coerced one.
+- **Guardian threshold: configurable k-of-n, defaulting to every guardian.**
+  The config's `threshold` says how many guardians must act together to
+  rebuild the key; with no `threshold` it equals the number of guardians (the
+  strict all-must-agree behaviour of earlier versions, for example 3-of-3).
+  A higher k resists a single compromised or coerced guardian but means that
+  losing n-k+1 shares destroys the evidence permanently. A lower k survives
+  lost shares but lets any k colluding or coerced guardians release without
+  the owner. `orizu distribute` and `orizu rotate` print both consequences
+  before anything is sent. Nothing in Orizu yet delays or lets the owner veto
+  a release by k guardians; that is a planned design (a delayed release the
+  owner can cancel).
 
 ## Open questions (not yet resolved)
 

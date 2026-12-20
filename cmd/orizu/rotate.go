@@ -17,7 +17,7 @@ import (
 //
 // What rotation does NOT do, stated plainly rather than glossed over:
 // it does not retroactively re-encrypt any evidence already sealed under
-// the OLD public key. Under Orizu's 3-of-3 design, that old evidence
+// the OLD public key. Under Orizu's k-of-n design, that old evidence
 // remains decryptable only by whoever could reconstruct the OLD private
 // key — the OLD guardians, cooperating, exactly as before. Rotating does
 // not change that; it only affects evidence encrypted AFTER rotation. If
@@ -47,6 +47,7 @@ func runRotate() error {
 		return fmt.Errorf("loading guardian config: %w", err)
 	}
 
+	printTrustSummary(cfg)
 	fmt.Println("=== Key rotation ===")
 	fmt.Println("This will generate a NEW keypair and send NEW private-key shares to the")
 	fmt.Println("guardians in your current config.json (edit that file first if you're")
@@ -108,4 +109,3 @@ func runRotate() error {
 	fmt.Println("Evidence encrypted under the previous key was NOT migrated — see the notes above.")
 	return nil
 }
-

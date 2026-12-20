@@ -1,5 +1,5 @@
 // Package recovery implements the guardian-side ceremony that combines
-// all three Shamir shares back into the original release secret.
+// k Shamir shares back into the original release secret.
 //
 // Shamir's math alone provides no integrity check: combining a corrupted
 // or mismatched share still produces output, just silently wrong output
@@ -20,7 +20,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/xbuyan/orizu/internal/shamir"
+	"github.com/xbuyan/sharekit/shamir"
 )
 
 // SharePayload is what each guardian actually receives (via a Share
@@ -32,6 +32,22 @@ import (
 type SharePayload struct {
 	Share       shamir.Share `json:"share"`
 	Fingerprint []byte       `json:"fingerprint"`
+	// Threshold is k, the number of payloads needed to recover. Payloads
+	// written by earlier Orizu versions have no threshold and are
+	// 3-of-3; see K.
+	Threshold int `json:"threshold,omitempty"`
+}
+
+// LegacyThreshold is the threshold of every payload written before
+// k-of-n support existed.
+const LegacyThreshold = 3
+
+// K returns how many payloads are needed to recover this payload's set.
+func (p SharePayload) K() int {
+	if p.Threshold == 0 {
+		return LegacyThreshold
+	}
+	return p.Threshold
 }
 
 // Fingerprint returns the SHA-256 fingerprint of secret, computed once at
@@ -44,9 +60,13 @@ func Fingerprint(secret []byte) []byte {
 
 // Sentinel errors returned by this package.
 var (
-	// ErrWrongPayloadCount is returned when Recover is given anything
-	// other than exactly 3 payloads, matching Orizu's 3-of-3 threshold.
-	ErrWrongPayloadCount = errors.New("recovery: exactly 3 share payloads are required")
+	// ErrWrongPayloadCount is returned when Recover is given a number of
+	// payloads other than the exact threshold k the payloads declare.
+	ErrWrongPayloadCount = errors.New("recovery: the number of share payloads must equal the set's threshold")
+
+	// ErrThresholdDisagreement is returned when the payloads do not all
+	// declare the same threshold — shares from different distributions.
+	ErrThresholdDisagreement = errors.New("recovery: guardians' thresholds do not all match — mismatched setup")
 
 	// ErrFingerprintDisagreement is returned when the supplied payloads
 	// don't all carry the same fingerprint — a sign of tampering, a
@@ -61,9 +81,10 @@ var (
 	ErrFingerprintMismatch = errors.New("recovery: reconstructed secret does not match the expected fingerprint — a share may be corrupted or wrong")
 )
 
-// Recover reconstructs the original secret from all three guardians'
-// SharePayloads. Before returning a secret, it verifies:
-//  1. All three payloads carry an identical fingerprint — the guardians
+// Recover reconstructs the original secret from exactly k guardians'
+// SharePayloads, where k is the threshold the payloads declare (3 for
+// payloads from earlier versions). Before returning a secret, it verifies:
+//  1. All payloads carry an identical threshold and fingerprint — the guardians
 //     are recovering the same secret, not silently combining shares from
 //     different setups.
 //  2. The reconstructed secret's own fingerprint matches that agreed
@@ -73,7 +94,16 @@ var (
 // Either check failing returns an error rather than a secret nobody
 // should trust.
 func Recover(payloads []SharePayload) ([]byte, error) {
-	if len(payloads) != 3 {
+	if len(payloads) == 0 {
+		return nil, ErrWrongPayloadCount
+	}
+	k := payloads[0].K()
+	for _, p := range payloads[1:] {
+		if p.K() != k {
+			return nil, ErrThresholdDisagreement
+		}
+	}
+	if len(payloads) != k {
 		return nil, ErrWrongPayloadCount
 	}
 
@@ -89,7 +119,7 @@ func Recover(payloads []SharePayload) ([]byte, error) {
 		shares[i] = p.Share
 	}
 
-	secret, err := shamir.Combine(shares)
+	secret, err := shamir.CombineK(shares, k)
 	if err != nil {
 		return nil, fmt.Errorf("recovery: combining shares: %w", err)
 	}
@@ -100,4 +130,3 @@ func Recover(payloads []SharePayload) ([]byte, error) {
 
 	return secret, nil
 }
-

@@ -2,16 +2,18 @@ package recovery
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"testing"
 
-	"github.com/xbuyan/orizu/internal/shamir"
+	"github.com/xbuyan/sharekit/shamir"
 )
 
 func buildValidPayloads(t *testing.T, secret []byte) []SharePayload {
 	t.Helper()
-	shares, err := shamir.Split(secret)
+	shares, err := shamir.SplitKN(secret, 3, 3)
 	if err != nil {
-		t.Fatalf("shamir.Split failed: %v", err)
+		t.Fatalf("shamir.SplitKN failed: %v", err)
 	}
 	fp := Fingerprint(secret)
 
@@ -119,3 +121,83 @@ func TestFingerprint_DiffersForDifferentSecrets(t *testing.T) {
 	}
 }
 
+// buildKN builds payloads for a k-of-n set whose payloads declare k.
+func buildKN(t *testing.T, secret []byte, k, n int) []SharePayload {
+	t.Helper()
+	shares, err := shamir.SplitKN(secret, k, n)
+	if err != nil {
+		t.Fatalf("SplitKN(%d,%d): %v", k, n, err)
+	}
+	fp := Fingerprint(secret)
+	out := make([]SharePayload, n)
+	for i, s := range shares {
+		out[i] = SharePayload{Share: s, Fingerprint: fp, Threshold: k}
+	}
+	return out
+}
+
+func TestRecover_KofN_AnyKSubsetRecovers(t *testing.T) {
+	secret := []byte("0123456789ABCDEF0123456789ABCDEF")
+	all := buildKN(t, secret, 3, 5)
+	for a := 0; a < 5; a++ {
+		for b := a + 1; b < 5; b++ {
+			for c := b + 1; c < 5; c++ {
+				got, err := Recover([]SharePayload{all[a], all[b], all[c]})
+				if err != nil || !bytes.Equal(got, secret) {
+					t.Fatalf("subset %d,%d,%d: err=%v", a, b, c, err)
+				}
+			}
+		}
+	}
+}
+
+func TestRecover_KofN_RejectsWrongCount(t *testing.T) {
+	secret := []byte("0123456789ABCDEF0123456789ABCDEF")
+	all := buildKN(t, secret, 3, 5)
+	if _, err := Recover(all[:2]); !errors.Is(err, ErrWrongPayloadCount) {
+		t.Errorf("2 of a 3-of-5 set: err = %v, want ErrWrongPayloadCount", err)
+	}
+	if _, err := Recover(all[:4]); !errors.Is(err, ErrWrongPayloadCount) {
+		t.Errorf("4 of a 3-of-5 set: err = %v, want ErrWrongPayloadCount", err)
+	}
+}
+
+func TestRecover_RejectsThresholdDisagreement(t *testing.T) {
+	secret := []byte("0123456789ABCDEF0123456789ABCDEF")
+	all := buildKN(t, secret, 3, 5)
+	all[1].Threshold = 2
+	if _, err := Recover(all[:3]); !errors.Is(err, ErrThresholdDisagreement) {
+		t.Errorf("err = %v, want ErrThresholdDisagreement", err)
+	}
+}
+
+// legacyPayloads were written by Orizu v0.x (fixed 3-of-3, no threshold
+// field) for the secret "0123456789ABCDEF0123456789ABCDEF". They prove
+// that sharekit-backed recovery still reads every existing guardian share.
+var legacyPayloads = []string{
+	`{"share":{"X":1,"YVal":"fK3E37qSbz9aRKgcNET5hceyKyoX0xFkNxgwVyv+l+M="},"fingerprint":"zWwffR3GcX1jcdJkeRDKcbo78LYRCD0yJGa4hDtChbY="}`,
+	`{"share":{"X":2,"YVal":"XEgt8105i5ln91whmHDFrgYat8Uc/0LbZjLkhq8n1Bo="},"fingerprint":"zWwffR3GcX1jcdJkeRDKcbo78LYRCD0yJGa4hDtChbY="}`,
+	`{"share":{"X":3,"YVal":"ENTbH9Oe0pEFirV/73B5bfGZrtw/GWWIaROVk8edBr8="},"fingerprint":"zWwffR3GcX1jcdJkeRDKcbo78LYRCD0yJGa4hDtChbY="}`,
+}
+
+func TestRecover_LegacyThreeOfThreePayloadsStillRecover(t *testing.T) {
+	payloads := make([]SharePayload, len(legacyPayloads))
+	for i, raw := range legacyPayloads {
+		if err := json.Unmarshal([]byte(raw), &payloads[i]); err != nil {
+			t.Fatalf("parsing legacy payload %d: %v", i, err)
+		}
+		if payloads[i].K() != LegacyThreshold {
+			t.Fatalf("legacy payload %d: K() = %d, want %d", i, payloads[i].K(), LegacyThreshold)
+		}
+	}
+	got, err := Recover(payloads)
+	if err != nil {
+		t.Fatalf("Recover legacy: %v", err)
+	}
+	if string(got) != "0123456789ABCDEF0123456789ABCDEF" {
+		t.Fatalf("Recover legacy = %q", got)
+	}
+	if _, err := Recover(payloads[:2]); !errors.Is(err, ErrWrongPayloadCount) {
+		t.Errorf("two legacy payloads: err = %v, want ErrWrongPayloadCount", err)
+	}
+}

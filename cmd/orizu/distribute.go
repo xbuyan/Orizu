@@ -13,7 +13,7 @@ import (
 	"github.com/xbuyan/orizu/internal/config"
 	"github.com/xbuyan/orizu/internal/recovery"
 	"github.com/xbuyan/orizu/internal/relay"
-	"github.com/xbuyan/orizu/internal/shamir"
+	"github.com/xbuyan/sharekit/shamir"
 	"golang.org/x/crypto/nacl/box"
 )
 
@@ -90,8 +90,8 @@ type evidencePubKeyFile struct {
 }
 
 // generateAndDistributeKeypair generates a fresh NaCl keypair, splits the
-// PRIVATE half into exactly 3 Shamir shares (Orizu's 3-of-3 threshold —
-// see internal/shamir), and delivers one share to each configured
+// PRIVATE half into one Shamir share per configured guardian, any
+// cfg.Threshold of which rebuild it, and delivers one share to each configured
 // guardian via the relay, sealed to their public key exactly like a
 // Duress or Liveness alert. Returns the PUBLIC key for the caller to
 // persist — this function itself never writes anything to disk, so both
@@ -106,7 +106,7 @@ type evidencePubKeyFile struct {
 // owner alone must never be able to decrypt or release evidence, only
 // guardians acting together. A keypair satisfies both: the owner keeps
 // the PUBLIC key forever (harmless — sealed-box encryption to a pubkey
-// needs no secret), while the PRIVATE key is split 3-of-3 among guardians
+// needs no secret), while the PRIVATE key is split k-of-n among guardians
 // and never touches disk on the owner's machine at all.
 func generateAndDistributeKeypair(cfg *config.Config) (pubKey [32]byte, sent []string, err error) {
 	pub, privKey, err := box.GenerateKey(rand.Reader)
@@ -115,7 +115,7 @@ func generateAndDistributeKeypair(cfg *config.Config) (pubKey [32]byte, sent []s
 	}
 	pubKey = *pub
 
-	shares, err := shamir.Split(privKey[:])
+	shares, err := shamir.SplitKN(privKey[:], cfg.Threshold, len(cfg.Guardians))
 	if err != nil {
 		return pubKey, nil, fmt.Errorf("splitting private key: %w", err)
 	}
@@ -135,7 +135,7 @@ func generateAndDistributeKeypair(cfg *config.Config) (pubKey [32]byte, sent []s
 	now := time.Now()
 
 	for i, guardian := range cfg.Guardians {
-		payload := recovery.SharePayload{Share: shares[i], Fingerprint: fingerprint}
+		payload := recovery.SharePayload{Share: shares[i], Fingerprint: fingerprint, Threshold: cfg.Threshold}
 		shareData, err := json.Marshal(payload)
 		if err != nil {
 			return pubKey, sent, fmt.Errorf("encoding share for %s: %w", guardian.ID, err)
@@ -150,8 +150,8 @@ func generateAndDistributeKeypair(cfg *config.Config) (pubKey [32]byte, sent []s
 		if err := client.Post(guardian.ID, sealed); err != nil {
 			// Unlike a routine Liveness ping, a failed Share delivery is
 			// NOT swallowed — the owner needs to know a guardian didn't
-			// receive their share, since without it the 3-of-3 threshold
-			// can never be satisfied. Stop rather than silently
+			// receive their share, since without it the threshold may
+			// never be satisfied. Stop rather than silently
 			// half-distribute.
 			return pubKey, sent, fmt.Errorf("delivering share to %s failed: %w (already sent to: %v — do not assume they can be combined; consider re-running once the issue is fixed, after checking whether already-sent guardians should discard their share)", guardian.ID, err, sent)
 		}
@@ -162,6 +162,16 @@ func generateAndDistributeKeypair(cfg *config.Config) (pubKey [32]byte, sent []s
 	// the private key ever exists on the owner's machine, and this
 	// function never writes it to disk.
 	return pubKey, sent, nil
+}
+
+// printTrustSummary tells the owner, in plain words, what the configured
+// k-of-n means before anything is sent.
+func printTrustSummary(cfg *config.Config) {
+	fmt.Printf("=== Guardian set: %d of %d ===\n", cfg.Threshold, len(cfg.Guardians))
+	for _, line := range cfg.TrustLines() {
+		fmt.Println("  - " + line)
+	}
+	fmt.Println()
 }
 
 // runDistribute is the first-time setup path: refuses to run if a
@@ -187,6 +197,8 @@ func runDistribute() error {
 	if err != nil {
 		return fmt.Errorf("loading guardian config: %w", err)
 	}
+
+	printTrustSummary(cfg)
 
 	if err := confirmGuardianFingerprints(cfg); err != nil {
 		return err
@@ -226,4 +238,3 @@ func runDistribute() error {
 	fmt.Println("The private key has not been retained anywhere, including on this machine.")
 	return nil
 }
-
