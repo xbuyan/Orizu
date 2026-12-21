@@ -131,4 +131,3 @@ func TestClient_PostThenFetchEndToEnd(t *testing.T) {
 		t.Fatalf("expected [\"round-trip-blob\"], got %v", blobs)
 	}
 }
-

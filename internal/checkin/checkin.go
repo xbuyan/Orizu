@@ -160,4 +160,3 @@ func (c *CheckIn) UnmarshalJSON(data []byte) error {
 	c.lastCheckIn = aux.LastCheckIn
 	return nil
 }
-

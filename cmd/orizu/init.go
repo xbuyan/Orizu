@@ -59,4 +59,3 @@ func mustConfigPath() string {
 	}
 	return p
 }
-

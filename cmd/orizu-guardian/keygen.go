@@ -80,4 +80,3 @@ func runKeygen() error {
 	fmt.Fprintln(os.Stderr, "substituted in transit.")
 	return nil
 }
-

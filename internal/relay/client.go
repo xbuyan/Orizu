@@ -96,4 +96,3 @@ func (c *Client) Fetch(guardianID string) ([][]byte, error) {
 	}
 	return blobs, nil
 }
-

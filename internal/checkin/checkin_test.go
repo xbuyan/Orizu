@@ -227,4 +227,3 @@ func TestMarshalUnmarshalJSON_PreservesDuressDetection(t *testing.T) {
 		t.Fatal("expected restored CheckIn to still detect the duress passphrase after round trip")
 	}
 }
-

@@ -66,4 +66,3 @@ func promptVisible(label string) (string, error) {
 	}
 	return strings.TrimSpace(line), nil
 }
-

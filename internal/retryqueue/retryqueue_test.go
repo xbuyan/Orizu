@@ -208,4 +208,3 @@ func TestFlush_HandlesMultipleItemsForDifferentGuardians(t *testing.T) {
 		t.Fatalf("expected both guardians to receive their blob, got %v / %v", b1, b2)
 	}
 }
-

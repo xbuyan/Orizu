@@ -75,4 +75,3 @@ func saveState(c *checkin.CheckIn) error {
 	}
 	return nil
 }
-

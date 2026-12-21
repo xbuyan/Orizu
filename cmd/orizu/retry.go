@@ -42,4 +42,3 @@ func runRetry() error {
 		result.Delivered, result.Dropped, result.Remaining)
 	return nil
 }
-

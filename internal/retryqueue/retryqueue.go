@@ -140,4 +140,3 @@ func (q *Queue) Flush(client *relay.Client, now time.Time) (Result, error) {
 	}
 	return res, nil
 }
-

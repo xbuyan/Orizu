@@ -172,4 +172,3 @@ func TestSealOpen_RoundTripPreservesShareData(t *testing.T) {
 		t.Errorf("expected Data=%v, got %v", data, opened.Data)
 	}
 }
-

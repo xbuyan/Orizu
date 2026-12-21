@@ -112,4 +112,3 @@ func Open(sealed []byte, guardianPubKey, guardianPrivKey *[32]byte) (Alert, erro
 	}
 	return a, nil
 }
-

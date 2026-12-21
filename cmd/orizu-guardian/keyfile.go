@@ -112,4 +112,3 @@ func decode32(s string) (*[32]byte, error) {
 	copy(out[:], raw)
 	return &out, nil
 }
-

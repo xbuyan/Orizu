@@ -135,4 +135,3 @@ func TestEvaluate_MatchesOwnerSideCheckinDeadline(t *testing.T) {
 		t.Fatalf("owner-side IsOverdue=%v disagrees with guardian-side Overdue=%v", ownerSide, guardianSide)
 	}
 }
-

@@ -347,4 +347,3 @@ func TestRateLimit_TracksDifferentIPsIndependently(t *testing.T) {
 		t.Fatalf("expected 2 independent per-IP limiters to have been created, got %d", numLimiters)
 	}
 }
-

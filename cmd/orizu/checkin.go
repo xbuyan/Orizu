@@ -141,4 +141,3 @@ func notifyGuardians(duress bool, now time.Time) {
 		}
 	}
 }
-

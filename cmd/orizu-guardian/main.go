@@ -41,4 +41,3 @@ func main() {
 func usage() {
 	fmt.Fprintln(os.Stderr, "Usage: orizu-guardian <keygen|poll|recover>")
 }
-

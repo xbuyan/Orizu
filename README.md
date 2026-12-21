@@ -147,7 +147,6 @@ been reproduced with a test.
 | Relay limits. A single relay instance. Reads need no token, so anyone who knows a guardian ID can see that alerts exist and when (not what they say). Expired records are hidden but not deleted from disk. A per-IP rate limit with a burst of 20 may throttle check-ins and distribution beyond roughly 20 guardians (from code reading, untested). | Silence cannot be told apart from a relay outage, and metadata leaks. Large guardian sets may not work smoothly. | **Proposed:** delete expired records, scale the rate limit with the guardian count, and support more than one relay. |
 | Guardian key exchange is trust on first use. | A swapped public key would send a guardian's share to an attacker. The fingerprint gate forces you to look at each fingerprint, but cannot make you compare it over a second channel. | No code fix exists. The gate is the mitigation; the comparison is on you. |
 | Rotation cannot revoke old shares or migrate old evidence. | Old guardians can still combine old shares, and evidence under the old key stays openable only with it. Asking old guardians to delete their share is trust, not enforcement. | Migration is manual (recover the old key, `sentinel decrypt`, `sentinel encrypt` to the new public key). **Proposed:** a documented, tested migration procedure. |
-| No continuous integration. | Nothing runs the tests automatically on push. | **Proposed:** a GitHub Actions workflow running `go vet` and `go test`. |
 
 See [THREAT_MODEL.md](THREAT_MODEL.md) for the reasoning behind each choice.
 

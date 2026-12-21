@@ -45,4 +45,3 @@ func main() {
 func usage() {
 	fmt.Fprintln(os.Stderr, "Usage: orizu <init|checkin|status|distribute|retry|rotate>")
 }
-
