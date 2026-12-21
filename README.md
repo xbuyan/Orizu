@@ -17,10 +17,10 @@ the evidence itself. Orizu uses
 ## Status
 
 Experimental and not independently audited. The core flow works and is
-covered by tests, but several gaps below matter for real use, and one of
-them (guardians never seeing OVERDUE through the real relay) means the
-silence detection is not yet reliable. Read "Limits and planned fixes"
-before trusting Orizu with anything.
+covered by tests, but several gaps below matter for real use, and silence
+detection only works for a guardian who polls at least once within 90 days
+of the owner's last check-in. Read "Limits and planned fixes" before
+trusting Orizu with anything.
 
 ## What is built
 
@@ -44,7 +44,9 @@ How it works:
    but sends a duress alert instead.
 4. `orizu-guardian poll` fetches and opens a guardian's alerts, saves the
    share to `~/.orizu-guardian/share.json`, and reports duress and overdue
-   status. It is observation only; nothing is released automatically.
+   status. It remembers the newest check-in it has seen in
+   `~/.orizu-guardian/liveness.json`, because the relay forgets alerts after
+   90 days. It is observation only; nothing is released automatically.
 5. When k guardians decide to release, they bring their `share.json` files
    together and run `orizu-guardian recover`. It checks that the shares agree
    and that the rebuilt key matches the fingerprint, then prints the key
@@ -68,6 +70,8 @@ go build ./cmd/orizu ./cmd/orizu-guardian ./cmd/orizu-relay
    TLS and a shared POST token:
    `orizu-relay -autocert-domain relay.example.org -post-token-file token.txt`.
    For local testing only: `orizu-relay -insecure-http -post-token test`.
+   A relay built before this change keeps alerts for only 30 days; rebuild and
+   restart yours.
 2. **Each guardian**: run `orizu-guardian keygen`. Give the owner the guardian
    ID, public key and fingerprint.
 3. **Owner**: write `~/.orizu/config.json`:
@@ -89,8 +93,9 @@ go build ./cmd/orizu ./cmd/orizu-guardian ./cmd/orizu-relay
    must cooperate), which is how every earlier Orizu version behaved.
 4. **Owner**: `orizu init` (sets the normal and duress passphrases), then
    `orizu distribute`.
-5. **Each guardian**: run `orizu-guardian poll` soon after distribution (see
-   the 30-day limit below) and keep running it regularly.
+5. **Each guardian**: run `orizu-guardian poll` soon after distribution (the
+   relay forgets alerts after 90 days, including a share that was never
+   fetched) and keep running it at least monthly.
 6. **Owner**: `orizu checkin` at least every 30 days (a 7-day grace period
    follows). `orizu status` shows the deadline; `orizu retry` resends
    notifications that failed to reach the relay.
@@ -134,8 +139,8 @@ been reproduced with a test.
 | Gap | Why it matters | Fix |
 | --- | --- | --- |
 | Any k guardians can release at any moment. `recover` does not check overdue status, and nothing delays a release or lets the owner veto it. | Colluding or coerced guardians can release evidence while the owner is alive and well. Choosing k and guardians who cannot be pressured together is the only defence today. | **Planned:** a delayed release that the owner or an alternate can veto, tied to Orizu's trigger. A design document comes before any code. |
-| Guardians never see OVERDUE through the real relay (from code reading). The relay hides alerts after 30 days, the overdue deadline is 37 days, and `poll` keeps no history. | Once the owner has been silent for more than 30 days, the guardian's `poll` finds no liveness alerts and says "no liveness signal received yet", which it reports as a setup state, not as overdue. The silence the switch exists to detect goes unflagged. The unit tests pass because they use made-up timestamps. | **Proposed:** `poll` stores the latest liveness time it has seen in a local file, a regression test runs the real relay store against the real deadline, and the relay's default expiry is raised above check-in interval plus grace. |
-| A share delivered through the relay expires after 30 days if the guardian has not polled (from code reading). | A guardian who polls late never receives their share. `distribute` refuses to run twice, so the owner would have to run `rotate`. | **Proposed:** guardians poll promptly after distribution, the relay keeps unfetched records longer, and guardians send an acknowledgement so the owner learns each share arrived. `orizu status` does not show this today. |
+| Silence detection depends on guardians polling. The relay keeps alerts for 90 days, longer than the 37-day overdue deadline, and `poll` remembers the newest check-in it has seen. | A guardian who first polls more than 90 days after the owner's last check-in sees "no liveness signal received yet", never OVERDUE, because the relay has already forgotten the check-in. A liveness alert dated more than 24 hours in the future is ignored, so a forged one cannot hold OVERDUE off. | Fixed for any guardian who polls at least once within 90 days of a check-in. **Proposed** for the rest: poll on a schedule, and ask the owner or the other guardians when a guardian has been away. |
+| A share the guardian has not fetched within 90 days is gone from the relay. | A guardian who polls that late never receives their share. `distribute` refuses to run twice, so the owner would have to run `rotate`. | **Proposed:** guardians poll right after distribution, and send an acknowledgement so the owner learns each share arrived. `orizu status` does not show this today. |
 | Alerts are not signed (from code reading). `config.json` holds the relay's POST token and the guardians' public keys in plain text. | Someone who seizes the owner's device can read both and craft a valid liveness alert without knowing the passphrase, keeping guardians believing the owner is fine. They can also fake duress. | **Proposed:** sign alerts with an owner key that only unlocks with the check-in passphrase. Needs design, because the duress passphrase must still work. |
 | Check-in is passphrase only. `state.json` holds bcrypt hashes. | Someone with the file can guess passphrases offline, and a captured passphrase is enough to check in. | **Proposed:** a memory-hard hash and an optional second factor. Until then, use long passphrases. |
 | Guardian files are not encrypted at rest. | `key.json` (the guardian's private key) and `share.json` are plain JSON. Files are written with mode 0600, but Windows does not enforce those bits, so protection there depends on your profile permissions and disk encryption. | **Proposed:** encrypt both files under a guardian passphrase. |

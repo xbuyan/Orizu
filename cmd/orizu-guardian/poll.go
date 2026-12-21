@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
@@ -14,16 +16,19 @@ import (
 
 // runPoll fetches every alert waiting at the relay for this guardian,
 // decrypts each one, persists any Share alert (see saveShare), and
-// reports overdue status computed from the most recent Liveness alert
-// seen. Unlike the owner's checkin output, there is no concealment
-// concern here — the guardian is the intended, trusted recipient, so
-// duress, share receipt, and overdue status are all reported plainly.
-// That plainness is the entire point of this tool.
+// reports overdue status computed from the newest Liveness alert this
+// guardian has ever seen: either one just fetched, or the newest one
+// remembered from an earlier poll (see liveness.go). Remembering matters
+// because the relay forgets alerts after relay.DefaultExpiry. Unlike the
+// owner's checkin output, there is no concealment concern here — the
+// guardian is the intended, trusted recipient, so duress, share receipt,
+// and overdue status are all reported plainly. That plainness is the
+// entire point of this tool.
 //
 // Overdue detection here is observation-only: it never combines Shamir
 // shares or initiates anything automatically. What to do about an overdue
 // or duress signal — including whether and when to actually combine
-// shares with the other two guardians (see `orizu-guardian recover`) —
+// shares with the other guardians (see `orizu-guardian recover`) —
 // remains a human decision. See internal/trigger's package doc.
 func runPoll() error {
 	kf, err := loadKeyFile()
@@ -48,13 +53,23 @@ func runPoll() error {
 		return fmt.Errorf("fetching from relay: %w", err)
 	}
 
-	if len(blobs) == 0 {
-		fmt.Println("No alerts yet — nothing has been received from the owner.")
-		return nil
+	statePath, err := livenessPath()
+	if err != nil {
+		return err
 	}
+	return pollReport(os.Stdout, blobs, pubKey, privKey, statePath, time.Now(), saveShare)
+}
 
+// pollReport opens blobs, prints what each one is, saves any share with
+// save, and prints the owner's status. It is separate from runPoll so
+// tests can drive it with a fixed clock and a real relay store.
+func pollReport(w io.Writer, blobs [][]byte, pubKey, privKey *[32]byte, statePath string, now time.Time, save func(alert.Alert) error) error {
 	var opened []alert.Alert
-	fmt.Printf("%d alert(s):\n", len(blobs))
+	if len(blobs) == 0 {
+		fmt.Fprintln(w, "No alerts waiting at the relay.")
+	} else {
+		fmt.Fprintf(w, "%d alert(s):\n", len(blobs))
+	}
 	for i, blob := range blobs {
 		a, err := alert.Open(blob, pubKey, privKey)
 		if err != nil {
@@ -62,39 +77,64 @@ func runPoll() error {
 			// unauthenticated blob that isn't meant for this key (spam, or
 			// corruption) simply fails to decrypt. Reported, not fatal —
 			// one bad entry shouldn't hide genuine alerts alongside it.
-			fmt.Printf("  [%d] could not decrypt (%v) — possibly not intended for you, or corrupted\n", i+1, err)
+			fmt.Fprintf(w, "  [%d] could not decrypt (%v) — possibly not intended for you, or corrupted\n", i+1, err)
 			continue
 		}
 		opened = append(opened, a)
 		switch a.Type {
 		case alert.Duress:
-			fmt.Printf("  [%d] *** DURESS ALERT *** at %s\n", i+1, a.Timestamp.Format("2006-01-02 15:04:05 MST"))
+			fmt.Fprintf(w, "  [%d] *** DURESS ALERT *** at %s\n", i+1, a.Timestamp.Format("2006-01-02 15:04:05 MST"))
 		case alert.Liveness:
-			fmt.Printf("  [%d] liveness check-in at %s\n", i+1, a.Timestamp.Format("2006-01-02 15:04:05 MST"))
+			fmt.Fprintf(w, "  [%d] liveness check-in at %s\n", i+1, a.Timestamp.Format("2006-01-02 15:04:05 MST"))
 		case alert.Share:
-			if err := saveShare(a); err != nil {
-				fmt.Printf("  [%d] received a share but failed to save it: %v\n", i+1, err)
+			if err := save(a); err != nil {
+				fmt.Fprintf(w, "  [%d] received a share but failed to save it: %v\n", i+1, err)
 			} else {
-				fmt.Printf("  [%d] Shamir share received and saved at %s\n", i+1, a.Timestamp.Format("2006-01-02 15:04:05 MST"))
+				fmt.Fprintf(w, "  [%d] Shamir share received and saved at %s\n", i+1, a.Timestamp.Format("2006-01-02 15:04:05 MST"))
 			}
 		default:
-			fmt.Printf("  [%d] alert type %q at %s\n", i+1, a.Type, a.Timestamp.Format("2006-01-02 15:04:05 MST"))
+			fmt.Fprintf(w, "  [%d] alert type %q at %s\n", i+1, a.Type, a.Timestamp.Format("2006-01-02 15:04:05 MST"))
 		}
 	}
 
-	fmt.Println()
-	lastSeen, hasSeen := trigger.LatestLiveness(opened)
-	status := trigger.Evaluate(lastSeen, hasSeen, time.Now())
+	fmt.Fprintln(w)
+	status, ignored, warn := pollStatus(statePath, opened, now)
+	if warn != nil {
+		fmt.Fprintf(w, "Warning: %v\n", warn)
+	}
+	if ignored > 0 {
+		fmt.Fprintf(w, "Warning: %d liveness alert(s) dated more than %s in the future were ignored.\n", ignored, trigger.MaxClockSkew)
+	}
 	switch {
 	case !status.HasSeenLiveness:
-		fmt.Println("Status: no liveness signal received yet.")
+		fmt.Fprintln(w, "Status: no liveness signal received yet.")
+		fmt.Fprintf(w, "Note: the relay keeps alerts for %d days. If the owner's last check-in is older than that and you had not polled since, it cannot be shown here; ask the owner or the other guardians.\n", int(relay.DefaultExpiry.Hours()/24))
 	case status.Overdue:
-		fmt.Printf("Status: *** OVERDUE *** — no liveness since %s\n", status.LastSeen.Format("2006-01-02 15:04:05 MST"))
+		fmt.Fprintf(w, "Status: *** OVERDUE *** — no liveness since %s\n", status.LastSeen.Format("2006-01-02 15:04:05 MST"))
 	default:
-		fmt.Printf("Status: OK — last liveness at %s\n", status.LastSeen.Format("2006-01-02 15:04:05 MST"))
+		fmt.Fprintf(w, "Status: OK — last liveness at %s\n", status.LastSeen.Format("2006-01-02 15:04:05 MST"))
 	}
-
 	return nil
+}
+
+// pollStatus merges the liveness times in opened with the one remembered
+// at statePath, remembers the result if it is newer, and evaluates the
+// owner's status as of now. A problem reading or writing the remembered
+// time is returned as warn and never stops the report: the guardian still
+// gets the status the relay's alerts alone support.
+func pollStatus(statePath string, opened []alert.Alert, now time.Time) (status trigger.Status, ignored int, warn error) {
+	remembered, has, rerr := readLiveness(statePath)
+	if rerr != nil {
+		warn = fmt.Errorf("could not read the remembered liveness time (%v); using only what the relay returned", rerr)
+		has = false
+	}
+	latest, found, ignored := trigger.Merge(remembered, has, opened, now)
+	if found && (!has || latest.After(remembered)) {
+		if werr := writeLiveness(statePath, latest); werr != nil {
+			warn = errors.Join(warn, fmt.Errorf("could not remember this check-in for next time: %w", werr))
+		}
+	}
+	return trigger.Evaluate(latest, found, now), ignored, warn
 }
 
 // sharePath is where this guardian's received share payload (share +
@@ -135,5 +175,3 @@ func saveShare(a alert.Alert) error {
 	// fraction of the protected secret, plus its (non-secret) fingerprint.
 	return os.WriteFile(path, data, 0o600)
 }
-
-

@@ -40,6 +40,13 @@ table pairs each gap with its fix; this file keeps the reasoning.
 - **Substituted guardian keys.** Public-key exchange is still trust on first
   use, but `distribute` and `rotate` print every guardian's fingerprint and
   refuse to continue unless the owner types `yes`.
+- **Guardians forgetting the owner's last check-in.** The relay used to keep
+  alerts for 30 days while the overdue deadline is 37, so a long-silent owner
+  could never show as OVERDUE. The relay now keeps alerts for 90 days (a test
+  pins that this stays longer than interval plus grace), and
+  `orizu-guardian poll` remembers the newest check-in it has seen. A liveness
+  alert dated more than 24 hours ahead of the guardian's clock is ignored, so
+  a forged one cannot be remembered.
 - **Lost notifications.** Failed alerts go into a retry queue (kept up to 37
   days) and are resent on the next check-in or `orizu retry`.
 
@@ -47,12 +54,12 @@ table pairs each gap with its fix; this file keeps the reasoning.
 
 - **Early release by k guardians.** Nothing checks overdue status before
   `recover`, and nothing delays or vetoes a release.
-- **Overdue detection through the real relay (from code reading, not yet
-  reproduced).** The relay hides alerts after 30 days, the overdue deadline
-  is 37 days, and `orizu-guardian poll` keeps no history, so a long-silent
-  owner shows as "no liveness signal received yet", not OVERDUE.
-- **Share expiry.** An undelivered share vanishes from the relay after 30
-  days, and the owner gets no acknowledgement that guardians received theirs.
+- **Overdue detection depends on polling.** A guardian who first polls more
+  than 90 days after the owner's last check-in sees "no liveness signal
+  received yet", not OVERDUE, because the relay has forgotten it.
+- **Share expiry.** A share the guardian has not fetched vanishes from the
+  relay after 90 days, and the owner gets no acknowledgement that guardians
+  received theirs.
 - **Unsigned alerts.** The POST token and guardian public keys sit in
   `config.json`, so someone with the owner's device can forge liveness or
   duress alerts without the passphrase.

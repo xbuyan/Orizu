@@ -7,8 +7,8 @@
 // never initiates release, and never acts automatically — detecting
 // silence is mechanical, but deciding what to do about it stays a human
 // guardian decision, consistent with Orizu's guardians-as-humans design
-// throughout (see THREAT_MODEL.md). The Sentinel handoff for an actual
-// conditional release is future work, built once Sentinel exists.
+// throughout (see THREAT_MODEL.md). Sentinel decrypts what the rebuilt key
+// opens; a delayed release that the owner can veto is future work.
 package trigger
 
 import (
@@ -73,3 +73,39 @@ func Evaluate(lastSeen time.Time, hasSeen bool, now time.Time) Status {
 	}
 }
 
+// MaxClockSkew is how far into the future a Liveness alert's timestamp may
+// be before Merge refuses to believe it. Alerts are stamped by the owner's
+// device clock, so some skew is normal; a timestamp far ahead of the
+// guardian's clock is either a badly wrong clock or a forgery meant to
+// keep a guardian from ever seeing the owner as overdue.
+const MaxClockSkew = 24 * time.Hour
+
+// Merge returns the newest liveness time a guardian knows about: the later
+// of remembered (the newest one kept from earlier polls) and the newest
+// Liveness alert in alerts. The relay forgets alerts after relay.DefaultExpiry,
+// so a guardian that kept nothing between polls would lose the owner's last
+// check-in and could not tell silence from "never heard anything".
+//
+// Liveness alerts stamped more than MaxClockSkew after now are skipped and
+// counted in ignoredFuture; they are never returned, so they can never be
+// remembered either.
+func Merge(remembered time.Time, hasRemembered bool, alerts []alert.Alert, now time.Time) (latest time.Time, found bool, ignoredFuture int) {
+	latest, found = remembered, hasRemembered
+	for _, a := range alerts {
+		if a.Type != alert.Liveness {
+			continue
+		}
+		if a.Timestamp.After(now.Add(MaxClockSkew)) {
+			ignoredFuture++
+			continue
+		}
+		if !found || a.Timestamp.After(latest) {
+			latest = a.Timestamp
+			found = true
+		}
+	}
+	if !found {
+		latest = time.Time{}
+	}
+	return latest, found, ignoredFuture
+}

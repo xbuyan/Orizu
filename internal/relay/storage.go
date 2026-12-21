@@ -26,10 +26,12 @@ import (
 )
 
 // DefaultExpiry is how long a stored alert remains available to guardians,
-// regardless of whether it has already been fetched. Chosen to match the
-// checkin package's 30-day check-in interval, so an alert stays visible for
-// at least one full check-in cycle.
-const DefaultExpiry = 30 * 24 * time.Hour
+// regardless of whether it has already been fetched. It is deliberately
+// longer than the checkin package's interval plus grace period (37 days):
+// a guardian who polls at least once in that window then always sees the
+// owner's latest liveness alert, and an undelivered share stays fetchable
+// for three months. A test in cmd/orizu-guardian pins that relationship.
+const DefaultExpiry = 90 * 24 * time.Hour
 
 // guardianIDPattern restricts guardian IDs to a safe, predictable charset.
 // This also prevents path traversal, since guardian IDs become directory
