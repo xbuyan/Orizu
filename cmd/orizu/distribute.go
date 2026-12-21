@@ -62,7 +62,7 @@ func confirmGuardianFingerprints(cfg *config.Config) error {
 	}
 	fmt.Println()
 
-	confirmation, err := promptVisible("Type 'yes' to confirm you have verified ALL THREE fingerprints: ")
+	confirmation, err := promptVisible("Type 'yes' to confirm you have verified ALL of the fingerprints above: ")
 	if err != nil {
 		return err
 	}

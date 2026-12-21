@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -21,8 +22,8 @@ import (
 const maxAlertBodySize = 4096
 
 // defaultRateLimit and defaultRateBurst set a sensible production
-// default. This relay serves exactly one owner and three guardians, not
-// a multi-tenant service, so all legitimate traffic from a given source
+// default. This relay serves exactly one owner and that owner's guardians (2 to
+// 255), not a multi-tenant service, so all legitimate traffic from a given source
 // IP is bursty by nature: a single check-in can generate up to 6 rapid
 // requests (up to 3 retry-queue flush attempts, plus 3 new per-guardian
 // posts), essentially simultaneously. The burst is set generously above
@@ -48,7 +49,7 @@ const (
 //     separate check, anyone who knows a guardian's ID could POST
 //     spam that fills their inbox with garbage the guardian must sift
 //     through. Given this relay's real usage model — one owner, one
-//     relay instance, exactly three guardians, not a multi-tenant
+//     relay instance, the owner's own guardians, not a multi-tenant
 //     service — a single shared POST token (known to the owner's
 //     device, verified by the relay) is the right-sized fix. GET
 //     remains unauthenticated deliberately: guardians only ever poll,
@@ -130,7 +131,22 @@ func (s *Server) rateLimitMiddleware(next http.Handler) http.Handler {
 		}
 		s.limiterMu.Unlock()
 
-		if !limiter.Allow() {
+		// Reserve, then cancel if the wait is not zero, rather than Allow():
+		// the same decision, but it also tells us how long the caller must
+		// wait, so a well-behaved client (relay.Client) can retry instead
+		// of failing. A cancelled reservation gives its token back, so a
+		// refused request costs nothing.
+		rsv := limiter.Reserve()
+		delay := rsv.Delay()
+		if !rsv.OK() || delay > 0 {
+			rsv.Cancel()
+			secs := 1
+			if rsv.OK() {
+				if s := int((delay + time.Second - 1) / time.Second); s > 1 {
+					secs = s
+				}
+			}
+			w.Header().Set("Retry-After", strconv.Itoa(secs))
 			http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
 			return
 		}

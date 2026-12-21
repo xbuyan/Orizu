@@ -68,7 +68,9 @@ table pairs each gap with its fix; this file keeps the reasoning.
 - **Unencrypted guardian files.** `key.json` and `share.json` are plain JSON
   (mode 0600, which Windows does not enforce).
 - **Relay metadata and limits.** Anyone who knows a guardian ID can see that
-  alerts exist and when. Expired records are hidden, not deleted. The rate
-  limit may throttle very large guardian sets. One relay is a single point of
-  failure, and its outage looks like owner silence.
+  alerts exist and when. The per-IP rate limit slows a check-in to a very
+  large guardian set; the owner's client waits for the relay's Retry-After
+  and retries, and the operator can raise the limit. Expired records are
+  deleted hourly. One relay is a single point of failure, and its outage
+  looks like owner silence.
 - **Rotation.** Old shares cannot be revoked and old evidence is not migrated.

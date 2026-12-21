@@ -39,6 +39,7 @@ import (
 
 	"github.com/xbuyan/orizu/internal/relay"
 	"golang.org/x/crypto/acme/autocert"
+	"golang.org/x/time/rate"
 )
 
 func main() {
@@ -51,7 +52,12 @@ func main() {
 	insecureHTTP := flag.Bool("insecure-http", false, "run without TLS — DEVELOPMENT ONLY, never for real deployment")
 	postToken := flag.String("post-token", "", "shared token guardians' owner must present to POST — must match config.json's post_token")
 	postTokenFile := flag.String("post-token-file", "", "path to a file containing the shared POST token (recommended over -post-token for real deployments)")
+	ratePerMinute := flag.Float64("rate-per-minute", 20, "sustained requests per minute allowed from one IP address; raise it for an owner with many guardians")
+	rateBurst := flag.Int("rate-burst", 20, "requests one IP address may send at once before the sustained rate applies; a check-in sends one per guardian")
 	flag.Parse()
+	if *ratePerMinute <= 0 || *rateBurst < 1 {
+		log.Fatal("orizu-relay: -rate-per-minute must be above 0 and -rate-burst at least 1")
+	}
 
 	if *autocertDomain != "" && (*tlsCert != "" || *tlsKey != "") {
 		log.Fatal("orizu-relay: specify either -autocert-domain or -tls-cert/-tls-key, not both")
@@ -85,7 +91,22 @@ func main() {
 	if err != nil {
 		log.Fatalf("orizu-relay: initializing storage: %v", err)
 	}
-	server := relay.NewServer(store, token)
+	server := relay.NewServerWithRateLimit(store, token, rate.Limit(*ratePerMinute/60.0), *rateBurst)
+
+	// Delete expired alerts once at start and then hourly. List already
+	// hides them; this stops them accumulating on disk.
+	go func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			if n, err := store.RemoveExpired(time.Now()); err != nil {
+				log.Printf("orizu-relay: removing expired alerts: %v", err)
+			} else if n > 0 {
+				log.Printf("orizu-relay: removed %d expired alert(s)", n)
+			}
+			<-ticker.C
+		}
+	}()
 
 	srv := &http.Server{
 		Addr:         *addr,

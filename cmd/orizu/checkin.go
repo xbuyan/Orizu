@@ -13,7 +13,7 @@ import (
 )
 
 // runCheckIn prompts for a passphrase, records the check-in, and notifies
-// all three guardians via the relay on every successful check-in — a
+// every guardian via the relay on every successful check-in — a
 // Liveness alert normally, or a Duress alert if the duress passphrase was
 // used. Posting on every check-in (not just duress) is deliberate: it lets
 // guardians detect total silence, not just an active duress signal, and

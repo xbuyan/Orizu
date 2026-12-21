@@ -7,8 +7,36 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 )
+
+// Rate limiting. A check-in or distribution sends one request per
+// guardian, from one address, so with many guardians the relay's per-IP
+// limit can refuse some of them. Post therefore waits and retries when the
+// relay answers 429 Too Many Requests. A refused request is never stored,
+// so retrying cannot create a duplicate.
+const (
+	maxPostAttempts  = 6
+	defaultRetryWait = 3 * time.Second
+	maxRetryWait     = 30 * time.Second
+)
+
+// retryAfter reads a Retry-After header given in whole seconds, falling
+// back to defaultRetryWait for a missing or unusable value and capping the
+// result at maxRetryWait.
+func retryAfter(header string) time.Duration {
+	secs, err := strconv.Atoi(strings.TrimSpace(header))
+	if err != nil || secs < 1 {
+		return defaultRetryWait
+	}
+	d := time.Duration(secs) * time.Second
+	if d > maxRetryWait {
+		return maxRetryWait
+	}
+	return d
+}
 
 // Client posts sealed alert blobs to a relay server over HTTP, and
 // fetches them back.
@@ -16,6 +44,7 @@ type Client struct {
 	baseURL    string
 	postToken  string // sent as a Bearer token on Post only; Fetch needs none
 	httpClient *http.Client
+	sleep      func(time.Duration) // overridable for tests; defaults to time.Sleep
 }
 
 // NewClient creates a Client targeting baseURL (e.g.
@@ -28,6 +57,7 @@ func NewClient(baseURL string, postToken string) *Client {
 		baseURL:    baseURL,
 		postToken:  postToken,
 		httpClient: &http.Client{Timeout: 15 * time.Second},
+		sleep:      time.Sleep,
 	}
 }
 
@@ -39,24 +69,33 @@ func NewClient(baseURL string, postToken string) *Client {
 // assume silent success.
 func (c *Client) Post(guardianID string, blob []byte) error {
 	url := fmt.Sprintf("%s/alerts/%s", c.baseURL, guardianID)
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(blob))
-	if err != nil {
-		return fmt.Errorf("relay: building request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/octet-stream")
-	req.Header.Set("Authorization", "Bearer "+c.postToken)
+	for attempt := 1; ; attempt++ {
+		req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(blob))
+		if err != nil {
+			return fmt.Errorf("relay: building request: %w", err)
+		}
+		req.Header.Set("Content-Type", "application/octet-stream")
+		req.Header.Set("Authorization", "Bearer "+c.postToken)
 
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("relay: posting alert: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode/100 != 2 {
+		resp, err := c.httpClient.Do(req)
+		if err != nil {
+			return fmt.Errorf("relay: posting alert: %w", err)
+		}
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return fmt.Errorf("relay: unexpected status %d: %s", resp.StatusCode, body)
+		resp.Body.Close()
+
+		switch {
+		case resp.StatusCode/100 == 2:
+			return nil
+		case resp.StatusCode == http.StatusTooManyRequests:
+			if attempt >= maxPostAttempts {
+				return fmt.Errorf("relay: still rate limited after %d attempts: %s", attempt, body)
+			}
+			c.sleep(retryAfter(resp.Header.Get("Retry-After")))
+		default:
+			return fmt.Errorf("relay: unexpected status %d: %s", resp.StatusCode, body)
+		}
 	}
-	return nil
 }
 
 // Fetch retrieves every non-expired sealed blob stored for guardianID.

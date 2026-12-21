@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -107,8 +108,8 @@ func (s *Store) Put(guardianID string, blob []byte, now time.Time) (id string, e
 // List returns the blobs of every non-expired alert stored for guardianID,
 // as of now. A guardian with no alerts (or an unknown guardian ID with a
 // valid format) gets an empty slice, not an error — an empty inbox isn't a
-// failure. Expired records are skipped but not deleted here; disk cleanup
-// of expired records is a separate concern (not yet built).
+// failure. Expired records are skipped but not deleted here; RemoveExpired
+// deletes them.
 func (s *Store) List(guardianID string, now time.Time) ([][]byte, error) {
 	dir, err := s.guardianDir(guardianID)
 	if err != nil {
@@ -145,4 +146,59 @@ func (s *Store) List(guardianID string, now time.Time) ([][]byte, error) {
 		blobs = [][]byte{}
 	}
 	return blobs, nil
+}
+
+// RemoveExpired deletes every record whose age exceeds the store's expiry,
+// as of now, and returns how many it removed. It exists so expired alerts
+// do not pile up on disk: List already hides them, but never deletes.
+//
+// It only ever touches *.json files inside directories whose names are
+// valid guardian IDs. A file that cannot be read or parsed is left alone
+// (it may be a record still being written), and an error on one entry
+// does not stop the sweep; the first such error is returned after it.
+func (s *Store) RemoveExpired(now time.Time) (int, error) {
+	dirs, err := os.ReadDir(s.baseDir)
+	if err != nil {
+		return 0, fmt.Errorf("relay: reading base directory: %w", err)
+	}
+	removed := 0
+	var firstErr error
+	for _, d := range dirs {
+		if !d.IsDir() || !guardianIDPattern.MatchString(d.Name()) {
+			continue
+		}
+		dir := filepath.Join(s.baseDir, d.Name())
+		files, err := os.ReadDir(dir)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("relay: reading guardian directory: %w", err)
+			}
+			continue
+		}
+		for _, f := range files {
+			if f.IsDir() || !strings.HasSuffix(f.Name(), ".json") {
+				continue
+			}
+			path := filepath.Join(dir, f.Name())
+			data, err := os.ReadFile(path)
+			if err != nil {
+				continue
+			}
+			var rec record
+			if err := json.Unmarshal(data, &rec); err != nil {
+				continue
+			}
+			if now.Sub(rec.StoredAt) <= s.expiry {
+				continue
+			}
+			if err := os.Remove(path); err != nil {
+				if !os.IsNotExist(err) && firstErr == nil {
+					firstErr = fmt.Errorf("relay: removing expired record: %w", err)
+				}
+				continue
+			}
+			removed++
+		}
+	}
+	return removed, firstErr
 }

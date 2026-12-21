@@ -71,7 +71,8 @@ go build ./cmd/orizu ./cmd/orizu-guardian ./cmd/orizu-relay
    `orizu-relay -autocert-domain relay.example.org -post-token-file token.txt`.
    For local testing only: `orizu-relay -insecure-http -post-token test`.
    A relay built before this change keeps alerts for only 30 days; rebuild and
-   restart yours.
+   restart yours. An owner with many guardians can raise the limit with
+   `-rate-burst` and `-rate-per-minute`.
 2. **Each guardian**: run `orizu-guardian keygen`. Give the owner the guardian
    ID, public key and fingerprint.
 3. **Owner**: write `~/.orizu/config.json`:
@@ -144,7 +145,7 @@ been reproduced with a test.
 | Alerts are not signed (from code reading). `config.json` holds the relay's POST token and the guardians' public keys in plain text. | Someone who seizes the owner's device can read both and craft a valid liveness alert without knowing the passphrase, keeping guardians believing the owner is fine. They can also fake duress. | **Proposed:** sign alerts with an owner key that only unlocks with the check-in passphrase. Needs design, because the duress passphrase must still work. |
 | Check-in is passphrase only. `state.json` holds bcrypt hashes. | Someone with the file can guess passphrases offline, and a captured passphrase is enough to check in. | **Proposed:** a memory-hard hash and an optional second factor. Until then, use long passphrases. |
 | Guardian files are not encrypted at rest. | `key.json` (the guardian's private key) and `share.json` are plain JSON. Files are written with mode 0600, but Windows does not enforce those bits, so protection there depends on your profile permissions and disk encryption. | **Proposed:** encrypt both files under a guardian passphrase. |
-| Relay limits. A single relay instance. Reads need no token, so anyone who knows a guardian ID can see that alerts exist and when (not what they say). Expired records are hidden but not deleted from disk. A per-IP rate limit with a burst of 20 may throttle check-ins and distribution beyond roughly 20 guardians (from code reading, untested). | Silence cannot be told apart from a relay outage, and metadata leaks. Large guardian sets may not work smoothly. | **Proposed:** delete expired records, scale the rate limit with the guardian count, and support more than one relay. |
+| Relay limits. A single relay instance. Reads need no token, so anyone who knows a guardian ID can see that alerts exist and when (not what they say). The per-IP rate limit (by default a burst of 20, then about 20 requests a minute) is shared by everything arriving from one address, so a check-in with more guardians than the burst is slowed: the owner's client now waits as the relay asks and retries, which makes 255 guardians take some minutes instead of failing. | Silence cannot be told apart from a relay outage, and metadata leaks. Large guardian sets are slow to notify. | Expired records are now deleted hourly, and `-rate-per-minute` and `-rate-burst` tune the limit. **Proposed:** support more than one relay. |
 | Guardian key exchange is trust on first use. | A swapped public key would send a guardian's share to an attacker. The fingerprint gate forces you to look at each fingerprint, but cannot make you compare it over a second channel. | No code fix exists. The gate is the mitigation; the comparison is on you. |
 | Rotation cannot revoke old shares or migrate old evidence. | Old guardians can still combine old shares, and evidence under the old key stays openable only with it. Asking old guardians to delete their share is trust, not enforcement. | Migration is manual (recover the old key, `sentinel decrypt`, `sentinel encrypt` to the new public key). **Proposed:** a documented, tested migration procedure. |
 
