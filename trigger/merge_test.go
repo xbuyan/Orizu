@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/xbuyan/orizu/internal/alert"
-	"github.com/xbuyan/orizu/internal/checkin"
+	"github.com/xbuyan/orizu/alert"
+	"github.com/xbuyan/orizu/checkin"
 )
 
 var mergeNow = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)

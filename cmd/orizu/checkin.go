@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/xbuyan/orizu/internal/alert"
+	"github.com/xbuyan/orizu/alert"
 	"github.com/xbuyan/orizu/internal/config"
 	"github.com/xbuyan/orizu/internal/relay"
 	"github.com/xbuyan/orizu/internal/retryqueue"

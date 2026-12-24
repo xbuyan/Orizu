@@ -14,8 +14,8 @@ package trigger
 import (
 	"time"
 
-	"github.com/xbuyan/orizu/internal/alert"
-	"github.com/xbuyan/orizu/internal/checkin"
+	"github.com/xbuyan/orizu/alert"
+	"github.com/xbuyan/orizu/checkin"
 )
 
 // Status is what a guardian can determine from alerts alone.

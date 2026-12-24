@@ -11,8 +11,8 @@ import (
 
 	"golang.org/x/crypto/nacl/box"
 
-	"github.com/xbuyan/orizu/internal/alert"
-	"github.com/xbuyan/orizu/internal/checkin"
+	"github.com/xbuyan/orizu/alert"
+	"github.com/xbuyan/orizu/checkin"
 	"github.com/xbuyan/orizu/internal/relay"
 )
 

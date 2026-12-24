@@ -1,6 +1,6 @@
 // Package relay implements the HTTP relay that carries sealed duress
 // alerts from an owner's device to guardians. The relay stores only opaque
-// bytes it cannot decrypt (see internal/alert) — by design it never learns
+// bytes it cannot decrypt (see alert) — by design it never learns
 // who sent an alert, what it says, or that it is specifically a duress
 // signal rather than any other message.
 //

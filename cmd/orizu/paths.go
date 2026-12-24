@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/xbuyan/orizu/internal/checkin"
+	"github.com/xbuyan/orizu/checkin"
 )
 
 // orizuDir returns ~/.orizu, creating it if needed.

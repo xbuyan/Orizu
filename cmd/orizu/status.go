@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/xbuyan/orizu/internal/checkin"
+	"github.com/xbuyan/orizu/checkin"
 )
 
 // runStatus reports the last check-in time and whether the switch is

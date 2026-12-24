@@ -5,7 +5,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/xbuyan/orizu/internal/checkin"
+	"github.com/xbuyan/orizu/checkin"
 )
 
 // runInit creates a fresh CheckIn from a normal and duress passphrase

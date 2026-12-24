@@ -8,10 +8,10 @@ import (
 	"os"
 	"time"
 
-	"github.com/xbuyan/orizu/internal/alert"
-	"github.com/xbuyan/orizu/internal/recovery"
+	"github.com/xbuyan/orizu/alert"
 	"github.com/xbuyan/orizu/internal/relay"
-	"github.com/xbuyan/orizu/internal/trigger"
+	"github.com/xbuyan/orizu/recovery"
+	"github.com/xbuyan/orizu/trigger"
 )
 
 // runPoll fetches every alert waiting at the relay for this guardian,
@@ -29,7 +29,7 @@ import (
 // shares or initiates anything automatically. What to do about an overdue
 // or duress signal — including whether and when to actually combine
 // shares with the other guardians (see `orizu-guardian recover`) —
-// remains a human decision. See internal/trigger's package doc.
+// remains a human decision. See trigger's package doc.
 func runPoll() error {
 	kf, err := loadKeyFile()
 	if err != nil {

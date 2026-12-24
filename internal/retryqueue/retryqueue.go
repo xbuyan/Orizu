@@ -33,7 +33,7 @@ import (
 // silently retry an old alert no longer serves the "absorb a transient
 // failure" purpose this queue exists for — it would just be quietly
 // masking a real, prolonged outage. Kept as a named constant here rather
-// than importing internal/checkin, to avoid a needless cross-package
+// than importing checkin, to avoid a needless cross-package
 // dependency for one constant; the two are deliberately kept in sync by
 // comment, not by shared code.
 const MaxAge = 37 * 24 * time.Hour // checkin.Interval (30d) + checkin.GracePeriod (7d)

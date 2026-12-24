@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/xbuyan/orizu/internal/recovery"
+	"github.com/xbuyan/orizu/recovery"
 )
 
 // runRecover combines k guardians' saved share payloads — however
 // they were physically brought together — into the original release
 // secret, with the fingerprint integrity check described in
-// internal/recovery.
+// recovery.
 //
 // This deliberately does not attempt to fetch the other two guardians'
 // shares over any network. Bringing k independently-held shares into

@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/xbuyan/orizu/internal/alert"
+	"github.com/xbuyan/orizu/alert"
 	"github.com/xbuyan/orizu/internal/config"
-	"github.com/xbuyan/orizu/internal/recovery"
 	"github.com/xbuyan/orizu/internal/relay"
+	"github.com/xbuyan/orizu/recovery"
 	"github.com/xbuyan/sharekit/shamir"
 	"golang.org/x/crypto/nacl/box"
 )
@@ -128,7 +128,7 @@ func generateAndDistributeKeypair(cfg *config.Config) (pubKey [32]byte, sent []s
 	// SHA-256 fingerprint reveals nothing about the key itself, but lets
 	// a future recovery ceremony detect a corrupted or mismatched share
 	// instead of silently reconstructing the wrong key — see
-	// internal/recovery's package doc for why this matters.
+	// recovery's package doc for why this matters.
 	fingerprint := recovery.Fingerprint(privKey[:])
 
 	client := relay.NewClient(cfg.RelayURL, cfg.PostToken)

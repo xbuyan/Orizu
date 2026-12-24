@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/xbuyan/orizu/internal/alert"
-	"github.com/xbuyan/orizu/internal/checkin"
+	"github.com/xbuyan/orizu/alert"
+	"github.com/xbuyan/orizu/checkin"
 )
 
 func TestLatestLiveness_FindsMostRecentAmongMultiple(t *testing.T) {
