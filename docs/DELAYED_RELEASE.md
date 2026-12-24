@@ -1,9 +1,7 @@
-# Delayed release with an owner veto (design draft)
+# Delayed release with an owner veto
 
-Status: draft. No code yet. The decisions in section 8 are open; each has a
-recommended default, marked **Recommended**, so the rest of this document
-reads as one coherent proposal. When a decision is made, this file is
-updated and the status line changes.
+Status: decided, not yet built. No code yet. The decisions in section 8 were
+settled on 2026-12-21.
 
 ## 1. The problem
 
@@ -90,7 +88,7 @@ unsigned liveness alerts. So the first piece is an owner signing key:
   every guardian at distribution, confirmed by fingerprint as guardian keys
   already are.
 - The private half is stored encrypted under a memory-hard key derived from
-  the passphrase. **Recommended:** two wrapped copies of the same key, one per
+  the passphrase. **Decided:** two wrapped copies of the same key, one per
   passphrase (normal and duress), indistinguishable on disk. Which one opens
   with what you typed decides whether the action is normal or duress. This
   also removes the bcrypt hashes that allow cheap offline guessing today.
@@ -157,7 +155,7 @@ allowed only once the owner is overdue (day 37), the earliest release is day
 request at their next check-in. With D = 14 that is day 51. If requests are
 allowed at any time, D must be at least the owner's polling interval plus a
 margin, over 30 days, which makes every legitimate release slow. That is why
-decision 2 recommends the overdue-or-duress condition.
+decision 2 requires the overdue-or-duress condition.
 
 ## 6. Level 2 in more detail (designed now, built later)
 
@@ -178,6 +176,10 @@ decision 2 recommends the overdue-or-duress condition.
 
 ## 7. Phased build order
 
+Before phase 1, a browser prototype of the Level 1 flow (request, wait on a
+simulated clock, veto, hold) goes into the end-to-end web demo, labelled as a
+prototype that is not in the real tools.
+
 Each phase is its own set of small patches, and none starts before the
 previous one's tests pass.
 
@@ -191,50 +193,34 @@ previous one's tests pass.
    command uses it.
 4. **Commands.** `orizu-guardian request`, `status`, gated `recover`; owner
    `veto` and `hold`; `checkin` and `status` showing a pending request.
-5. **Level 2** if decision 1 says so: R, vault registration, multi-relay
+5. **Level 2** built after Level 1 (decision 1): R, vault registration, multi-relay
    split, migration of existing sets through `rotate`.
 6. **Release bundle.** Sentinel's sealed files, Aegis records and a manifest
    delivered together, so guardians can prove what they decrypt.
 
 ## 8. Decisions
 
-Each is open until marked. **Recommended** is my proposal, not a decision.
+Settled on 2026-12-21. None of this is built yet.
 
-1. **Enforcement level.** (a) Level 1 first, with Level 2 formats frozen now
-   and built later. **Recommended.** (b) Level 2 from the start. (c) A
-   time-lock puzzle instead: it enforces delay without trusting a relay but
-   cannot be vetoed, because the owner cannot see a private computation.
-   (d) A Bitcoin-timelock design: not worked out here, and worth a separate
-   look with Aegis's OpenTimestamps work before the end-to-end demo.
-2. **When guardians may file a request.** (a) Only when their own poll shows
-   overdue or duress. **Recommended.** (b) At any time, with D over 30 days.
-   (c) As (a), and at Level 2 also enforced by the relay's own clock of the
-   owner's last post.
-3. **Default delay D.** (a) 7 days. (b) 14 days, configurable from 3 to 90.
-   **Recommended.** (c) 30 days.
-4. **Duress.** (a) Ignore it for release purposes. (b) A duress alert allows
-   a request immediately and shortens D to 48 hours, and a veto typed with
-   the duress passphrase is shown to guardians as a duress veto and does not
-   count. **Recommended.** (c) A duress alert releases without any delay.
-5. **Alternates.** (a) None, only the owner can veto. (b) Alternates hold
-   veto-only keys; each veto restarts the clock, at most twice, and only the
-   owner's veto is final. **Recommended.** (c) Alternates have the owner's
-   full veto power.
-6. **Liveness while a request is pending.** (a) It does not cancel; the
-   owner must veto explicitly. **Recommended.** (b) A valid liveness alert
-   cancels the request automatically.
-7. **Owner hold.** (a) Include "hold until a date", up to 90 days.
-   **Recommended.** (b) Leave it out.
-8. **Signature scheme.** (a) Ed25519 from the Go standard library.
-   **Recommended.** (b) secp256k1 Schnorr, as in Kinga's owner key.
-9. **Who may post to the relay.** (a) A separate token per party, issued by
-   the relay operator. (b) One shared token for guardians and one for the
-   owner. (c) Posts authenticated by the sender's registered signature rather
-   than a token. **Recommended**, because it needs no secret handed out and
-   fits section 5.1.
-10. **Owner learns of a request.** (a) At `checkin` and `status` only.
-    (b) Also an `orizu watch` command that polls on a schedule, for an
-    owner who keeps a device on. **Recommended.**
+1. **Enforcement level.** Level 1 first, with the Level 2 formats frozen now
+   and Level 2 built later.
+2. **When guardians may file a request.** Only when their own poll shows
+   overdue or duress.
+3. **Delay D.** 14 days by default, configurable from 3 to 90. With the
+   default, the earliest release is day 51 (37 + 14).
+4. **Duress.** A duress alert allows a request at once and shortens D to 48
+   hours. A veto typed with the duress passphrase is shown to guardians as a
+   duress veto and does not count.
+5. **Alternates.** Alternates hold veto-only keys. Each alternate veto
+   restarts the clock, at most twice, and only the owner's veto is final.
+6. **Liveness while a request is pending.** It does not cancel the request;
+   the owner must veto.
+7. **Owner hold.** "Hold until a date", up to 90 days.
+8. **Signature scheme.** Ed25519 from the Go standard library.
+9. **Who may post to the relay.** Posts are authenticated by the sender's
+   registered signature, not by a token.
+10. **Owner learns of a request.** At `checkin` and `status`, and through an
+    `orizu watch` command that polls on a schedule.
 
 ## 9. What this does not solve
 
