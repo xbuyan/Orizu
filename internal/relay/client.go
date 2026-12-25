@@ -2,6 +2,7 @@ package relay
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -44,6 +45,7 @@ type Client struct {
 	baseURL    string
 	postToken  string // sent as a Bearer token on Post only; Fetch needs none
 	httpClient *http.Client
+	signer     ed25519.PrivateKey  // if set, Post signs instead of sending the token
 	sleep      func(time.Duration) // overridable for tests; defaults to time.Sleep
 }
 
@@ -61,6 +63,13 @@ func NewClient(baseURL string, postToken string) *Client {
 	}
 }
 
+// WithSigner makes Post sign each request with key. The key must be listed
+// in the relay's senders.
+func (c *Client) WithSigner(key ed25519.PrivateKey) *Client {
+	c.signer = key
+	return c
+}
+
 // Post sends a sealed blob for guardianID to the relay, authenticated
 // with the client's postToken. It returns an error if the relay is
 // unreachable, rejects the token, or responds with any other non-2xx
@@ -75,7 +84,11 @@ func (c *Client) Post(guardianID string, blob []byte) error {
 			return fmt.Errorf("relay: building request: %w", err)
 		}
 		req.Header.Set("Content-Type", "application/octet-stream")
-		req.Header.Set("Authorization", "Bearer "+c.postToken)
+		if c.signer != nil {
+			signRequest(req, c.signer, guardianID, blob, time.Now())
+		} else {
+			req.Header.Set("Authorization", "Bearer "+c.postToken)
+		}
 
 		resp, err := c.httpClient.Do(req)
 		if err != nil {

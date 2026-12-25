@@ -67,6 +67,10 @@ table pairs each gap with its fix; this file keeps the reasoning.
 - **Offline passphrase guessing.** `state.json` holds the signing key wrapped
   under Argon2id; a weak passphrase can be guessed by someone who copies it, who
   can then also sign as the owner.
+- **What signed posting reveals.** A relay run with `-senders` learns which
+  registered key posted each alert. With only the shared token it does not.
+  A captured signed request can be replayed to a different relay, or to the
+  same one after a restart, for up to 5 minutes; this can only add duplicates.
 - **Unencrypted guardian files.** `key.json` and `share.json` are plain JSON
   (mode 0600, which Windows does not enforce).
 - **Relay metadata and limits.** Anyone who knows a guardian ID can see that

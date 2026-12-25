@@ -65,6 +65,7 @@ type Server struct {
 	store     *Store
 	now       func() time.Time // overridable for tests; defaults to time.Now
 	postToken string
+	signed    *signedAuth // nil until AllowSenders
 
 	limiterMu sync.Mutex
 	limiters  map[string]*rate.Limiter
@@ -172,7 +173,9 @@ func (s *Server) checkPostAuth(r *http.Request) bool {
 // exactly as received — this server never inspects, decrypts, or
 // interprets it.
 func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
-	if !s.checkPostAuth(r) {
+	// A signed post is checked after the body is read; a token post before.
+	signed := s.signed != nil && r.Header.Get(headerSignature) != ""
+	if !signed && !s.checkPostAuth(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -190,6 +193,11 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(body) > maxAlertBodySize {
 		http.Error(w, "body too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	if signed && !s.signed.check(r.Header, guardianID, body, s.now()) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 

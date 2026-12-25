@@ -18,8 +18,8 @@
 //  3. Plain HTTP, no TLS — for local development only. This mode prints a
 //     loud warning and should never be used for a real deployment.
 //
-// A POST authentication token is always required (see internal/relay's
-// package doc for why): either -post-token directly, or -post-token-file
+// Posts must be authenticated: by signature from a party listed in
+// -senders, or by a shared token given either -post-token directly, or -post-token-file
 // pointing at a file containing it — the file form is recommended for
 // real deployments, since a value passed as a command-line flag is
 // visible to anyone on the same machine who can run `ps`.
@@ -52,6 +52,7 @@ func main() {
 	insecureHTTP := flag.Bool("insecure-http", false, "run without TLS — DEVELOPMENT ONLY, never for real deployment")
 	postToken := flag.String("post-token", "", "shared token guardians' owner must present to POST — must match config.json's post_token")
 	postTokenFile := flag.String("post-token-file", "", "path to a file containing the shared POST token (recommended over -post-token for real deployments)")
+	sendersFile := flag.String("senders", "", "JSON list of parties allowed to post with a signature: [{\"name\":...,\"public_key\":...}]")
 	ratePerMinute := flag.Float64("rate-per-minute", 20, "sustained requests per minute allowed from one IP address; raise it for an owner with many guardians")
 	rateBurst := flag.Int("rate-burst", 20, "requests one IP address may send at once before the sustained rate applies; a check-in sends one per guardian")
 	flag.Parse()
@@ -82,9 +83,9 @@ func main() {
 		}
 		token = strings.TrimSpace(string(data))
 	}
-	if token == "" {
-		log.Fatal("orizu-relay: refusing to start without a POST token. Use -post-token " +
-			"or -post-token-file. This must match the post_token in the owner's config.json.")
+	if token == "" && *sendersFile == "" {
+		log.Fatal("orizu-relay: refusing to start with no way to authenticate posts. Use -post-token, " +
+			"-post-token-file or -senders.")
 	}
 
 	store, err := relay.NewStore(*dataDir, relay.DefaultExpiry)
@@ -92,6 +93,19 @@ func main() {
 		log.Fatalf("orizu-relay: initializing storage: %v", err)
 	}
 	server := relay.NewServerWithRateLimit(store, token, rate.Limit(*ratePerMinute/60.0), *rateBurst)
+
+	if *sendersFile != "" {
+		data, err := os.ReadFile(*sendersFile)
+		if err != nil {
+			log.Fatalf("orizu-relay: reading -senders: %v", err)
+		}
+		senders, err := relay.ParseSenders(data)
+		if err != nil {
+			log.Fatalf("orizu-relay: %v", err)
+		}
+		server.AllowSenders(senders)
+		log.Printf("orizu-relay: %d sender(s) may post with a signature", len(senders))
+	}
 
 	// Delete expired alerts once at start and then hourly. List already
 	// hides them; this stops them accumulating on disk.
