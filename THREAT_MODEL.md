@@ -60,11 +60,13 @@ table pairs each gap with its fix; this file keeps the reasoning.
 - **Share expiry.** A share the guardian has not fetched vanishes from the
   relay after 90 days, and the owner gets no acknowledgement that guardians
   received theirs.
-- **Unsigned alerts.** The POST token and guardian public keys sit in
-  `config.json`, so someone with the owner's device can forge liveness or
-  duress alerts without the passphrase.
-- **Offline passphrase guessing.** `state.json` holds bcrypt hashes; a weak
-  passphrase can be guessed by someone who copies the file.
+- **Alerts before pinning.** The owner signs every alert, but a guardian who has
+  not yet received a signed share has no key to check against and accepts
+  unsigned alerts, so someone with the POST token and guardian public keys can
+  still forge them. The first signed share is trusted on first use.
+- **Offline passphrase guessing.** `state.json` holds the signing key wrapped
+  under Argon2id; a weak passphrase can be guessed by someone who copies it, who
+  can then also sign as the owner.
 - **Unencrypted guardian files.** `key.json` and `share.json` are plain JSON
   (mode 0600, which Windows does not enforce).
 - **Relay metadata and limits.** Anyone who knows a guardian ID can see that

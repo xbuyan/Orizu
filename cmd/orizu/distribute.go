@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -108,7 +109,7 @@ type evidencePubKeyFile struct {
 // the PUBLIC key forever (harmless — sealed-box encryption to a pubkey
 // needs no secret), while the PRIVATE key is split k-of-n among guardians
 // and never touches disk on the owner's machine at all.
-func generateAndDistributeKeypair(cfg *config.Config) (pubKey [32]byte, sent []string, err error) {
+func generateAndDistributeKeypair(cfg *config.Config, owner ed25519.PrivateKey) (pubKey [32]byte, sent []string, err error) {
 	pub, privKey, err := box.GenerateKey(rand.Reader)
 	if err != nil {
 		return pubKey, nil, fmt.Errorf("generating keypair: %w", err)
@@ -135,14 +136,14 @@ func generateAndDistributeKeypair(cfg *config.Config) (pubKey [32]byte, sent []s
 	now := time.Now()
 
 	for i, guardian := range cfg.Guardians {
-		payload := recovery.SharePayload{Share: shares[i], Fingerprint: fingerprint, Threshold: cfg.Threshold}
+		payload := recovery.SharePayload{OwnerKey: owner.Public().(ed25519.PublicKey), Share: shares[i], Fingerprint: fingerprint, Threshold: cfg.Threshold}
 		shareData, err := json.Marshal(payload)
 		if err != nil {
 			return pubKey, sent, fmt.Errorf("encoding share for %s: %w", guardian.ID, err)
 		}
 
 		a := alert.NewShareAlert(shareData, now)
-		sealed, err := alert.Seal(a, &guardian.PubKey)
+		sealed, err := alert.Seal(a.Sign(owner, &guardian.PubKey), &guardian.PubKey)
 		if err != nil {
 			return pubKey, sent, fmt.Errorf("sealing share for %s: %w", guardian.ID, err)
 		}
@@ -198,13 +199,27 @@ func runDistribute() error {
 		return fmt.Errorf("loading guardian config: %w", err)
 	}
 
+	st, err := loadState()
+	if err != nil {
+		return err
+	}
+	owner, duress, err := unlock(st)
+	if err != nil {
+		return err
+	}
+	// Under duress, carry on as usual and warn the guardians silently.
+	if duress {
+		notifyGuardians(owner, true, time.Now())
+	}
+
 	printTrustSummary(cfg)
+	fmt.Println("Your owner fingerprint (guardians see it when they pin your key):", ownerFingerprint(st.Identity.Public))
 
 	if err := confirmGuardianFingerprints(cfg); err != nil {
 		return err
 	}
 
-	pubKey, sent, err := generateAndDistributeKeypair(cfg)
+	pubKey, sent, err := generateAndDistributeKeypair(cfg, owner)
 	if err != nil {
 		return err
 	}

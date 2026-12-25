@@ -5,7 +5,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/xbuyan/orizu/checkin"
+	"github.com/xbuyan/orizu/identity"
 )
 
 // runInit creates a fresh CheckIn from a normal and duress passphrase
@@ -38,16 +38,17 @@ func runInit() error {
 		return err
 	}
 
-	c, err := checkin.New(passphrase, duress, time.Now())
+	id, err := identity.New(passphrase, duress)
 	if err != nil {
 		return err
 	}
 
-	if err := saveState(c); err != nil {
+	if err := saveState(&ownerState{Identity: id, LastCheckIn: time.Now()}); err != nil {
 		return err
 	}
 
 	fmt.Fprintln(os.Stderr, "Orizu initialized. Checked in as of now.")
+	fmt.Fprintln(os.Stderr, "Your owner fingerprint, to read to each guardian:", ownerFingerprint(id.Public))
 	fmt.Fprintln(os.Stderr, "Remember to place your guardian config at", mustConfigPath())
 	return nil
 }

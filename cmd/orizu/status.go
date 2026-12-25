@@ -12,14 +12,14 @@ import (
 // status is read-only and never accepts a passphrase, so there is nothing
 // for this command to leak by varying its output.
 func runStatus() error {
-	c, err := loadState()
+	s, err := loadState()
 	if err != nil {
 		return err
 	}
 
 	now := time.Now()
-	last := c.LastCheckIn()
-	overdue := c.IsOverdue(now)
+	last := s.LastCheckIn
+	overdue := now.After(last.Add(checkin.Interval).Add(checkin.GracePeriod))
 
 	fmt.Println("Last check-in:", last.Format(time.RFC3339))
 	fmt.Println("Check-in interval:", checkin.Interval)

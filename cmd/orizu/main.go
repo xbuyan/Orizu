@@ -23,6 +23,8 @@ func main() {
 		err = runInit()
 	case "checkin":
 		err = runCheckIn()
+	case "upgrade":
+		err = runUpgrade()
 	case "status":
 		err = runStatus()
 	case "distribute":
@@ -43,5 +45,5 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: orizu <init|checkin|status|distribute|retry|rotate>")
+	fmt.Fprintln(os.Stderr, "Usage: orizu <init|upgrade|checkin|status|distribute|retry|rotate>")
 }

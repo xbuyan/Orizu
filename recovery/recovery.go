@@ -30,6 +30,8 @@ import (
 // but lets Recover detect a bad reconstruction instead of silently
 // returning wrong bytes.
 type SharePayload struct {
+	// OwnerKey is the owner's Ed25519 public key, which guardians pin.
+	OwnerKey    []byte       `json:"owner_key,omitempty"`
 	Share       shamir.Share `json:"share"`
 	Fingerprint []byte       `json:"fingerprint"`
 	// Threshold is k, the number of payloads needed to recover. Payloads

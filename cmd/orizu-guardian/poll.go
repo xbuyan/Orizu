@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/xbuyan/orizu/alert"
@@ -81,6 +82,13 @@ func pollReport(w io.Writer, blobs [][]byte, pubKey, privKey *[32]byte, statePat
 			continue
 		}
 		opened = append(opened, a)
+	}
+
+	opened, err := checkSignatures(w, opened, pubKey, filepath.Join(filepath.Dir(statePath), "owner.json"))
+	if err != nil {
+		return err
+	}
+	for i, a := range opened {
 		switch a.Type {
 		case alert.Duress:
 			fmt.Fprintf(w, "  [%d] *** DURESS ALERT *** at %s\n", i+1, a.Timestamp.Format("2006-01-02 15:04:05 MST"))

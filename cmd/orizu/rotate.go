@@ -47,7 +47,21 @@ func runRotate() error {
 		return fmt.Errorf("loading guardian config: %w", err)
 	}
 
+	st, err := loadState()
+	if err != nil {
+		return err
+	}
+	owner, duress, err := unlock(st)
+	if err != nil {
+		return err
+	}
+	// Under duress, carry on as usual and warn the guardians silently.
+	if duress {
+		notifyGuardians(owner, true, time.Now())
+	}
+
 	printTrustSummary(cfg)
+	fmt.Println("Your owner fingerprint (guardians see it when they pin your key):", ownerFingerprint(st.Identity.Public))
 	fmt.Println("=== Key rotation ===")
 	fmt.Println("This will generate a NEW keypair and send NEW private-key shares to the")
 	fmt.Println("guardians in your current config.json (edit that file first if you're")
@@ -75,7 +89,7 @@ func runRotate() error {
 		return err
 	}
 
-	pubKey, sent, err := generateAndDistributeKeypair(cfg)
+	pubKey, sent, err := generateAndDistributeKeypair(cfg, owner)
 	if err != nil {
 		return fmt.Errorf("rotation failed partway through: %w (do not assume the old key is safely retired — "+
 			"check which guardians received a new share before deciding how to proceed)", err)

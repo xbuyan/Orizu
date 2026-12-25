@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,26 +34,20 @@ import (
 // produces different output, since that is not a duress-relevant
 // distinction to hide.
 func runCheckIn() error {
-	c, err := loadState()
+	s, err := loadState()
 	if err != nil {
 		return err
 	}
 
-	passphrase, err := promptHidden("Passphrase: ")
+	// A wrong passphrase is a visible failure; a duress one is not.
+	priv, duress, err := unlock(s)
 	if err != nil {
 		return err
 	}
 
 	now := time.Now()
-	result, err := c.Record(passphrase, now)
-	if err != nil {
-		// Wrong passphrase — this is a distinct, visible failure by
-		// necessity (the owner needs to know they mistyped it), not a
-		// duress-related signal to hide.
-		return err
-	}
-
-	if err := saveState(c); err != nil {
+	s.LastCheckIn = now
+	if err := saveState(s); err != nil {
 		return err
 	}
 
@@ -60,7 +55,7 @@ func runCheckIn() error {
 	// printed, or the screen output itself would leak information to
 	// anyone watching. Failures are queued for retry rather than lost —
 	// see notifyGuardians.
-	notifyGuardians(result.DuressDetected, now)
+	notifyGuardians(priv, duress, now)
 
 	fmt.Println("Checked in.")
 	return nil
@@ -85,7 +80,7 @@ func retryQueueDir() (string, error) {
 // coercer watching the primary terminal output must see no difference.
 // A failed new alert is enqueued for the next attempt rather than
 // discarded, closing the gap that previously existed here.
-func notifyGuardians(duress bool, now time.Time) {
+func notifyGuardians(owner ed25519.PrivateKey, duress bool, now time.Time) {
 	cfgPath, err := configPath()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "guardian notify: could not resolve config path:", err)
@@ -127,7 +122,7 @@ func notifyGuardians(duress bool, now time.Time) {
 	}
 
 	for _, guardian := range cfg.Guardians {
-		sealed, err := alert.Seal(a, &guardian.PubKey)
+		sealed, err := alert.Seal(a.Sign(owner, &guardian.PubKey), &guardian.PubKey)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "guardian notify: sealing for", guardian.ID, "failed:", err)
 			continue
