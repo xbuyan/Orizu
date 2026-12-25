@@ -60,6 +60,10 @@ func runKeygen() error {
 		PubKey:   base64.StdEncoding.EncodeToString(pub[:]),
 		PrivKey:  base64.StdEncoding.EncodeToString(priv[:]),
 	}
+	signPub, err := addSignKey(kf)
+	if err != nil {
+		return err
+	}
 	if err := saveKeyFile(kf); err != nil {
 		return err
 	}
@@ -68,10 +72,11 @@ func runKeygen() error {
 
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Key generated and saved.")
-	fmt.Fprintln(os.Stderr, "Give the owner these THREE values (never the private key):")
+	fmt.Fprintln(os.Stderr, "Give the owner these values (never a private key):")
 	fmt.Fprintln(os.Stderr, "  Guardian ID:", id)
 	fmt.Fprintln(os.Stderr, "  Public key: ", kf.PubKey)
 	fmt.Fprintln(os.Stderr, "  Fingerprint:", fingerprint)
+	printSignKey(signPub)
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "IMPORTANT: after the owner adds you to their config, they should read the")
 	fmt.Fprintln(os.Stderr, "fingerprint back to you (ideally over a DIFFERENT channel than however you")

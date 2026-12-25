@@ -103,7 +103,7 @@ func notifyGuardians(owner ed25519.PrivateKey, duress bool, now time.Time) {
 		return
 	}
 
-	client := relay.NewClient(cfg.RelayURL, cfg.PostToken)
+	client := relay.NewClient(cfg.RelayURL, cfg.PostToken).WithSigner(owner)
 
 	// Opportunistic self-healing: attempt to deliver anything left over
 	// from a previous failure before sending today's alert.

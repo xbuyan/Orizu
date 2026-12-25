@@ -132,7 +132,7 @@ func generateAndDistributeKeypair(cfg *config.Config, owner ed25519.PrivateKey) 
 	// recovery's package doc for why this matters.
 	fingerprint := recovery.Fingerprint(privKey[:])
 
-	client := relay.NewClient(cfg.RelayURL, cfg.PostToken)
+	client := relay.NewClient(cfg.RelayURL, cfg.PostToken).WithSigner(owner)
 	now := time.Now()
 
 	for i, guardian := range cfg.Guardians {

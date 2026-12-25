@@ -27,7 +27,7 @@ trusting Orizu with anything.
 | Piece | What it does |
 | --- | --- |
 | `orizu` | The owner's tool: `init`, `upgrade`, `checkin`, `status`, `distribute`, `retry`, `rotate`. |
-| `orizu-guardian` | The guardian's tool: `keygen`, `poll`, `recover`. |
+| `orizu-guardian` | The guardian's tool: `keygen`, `signkey`, `poll`, `recover`. |
 | `orizu-relay` | A small HTTP relay that stores sealed alerts for guardians to fetch. It cannot read them. |
 
 How it works:
@@ -130,6 +130,12 @@ Shares written by earlier Orizu versions (no `threshold` field) are treated
 as 3-of-3 and still recover; a test pins payloads written by the old code.
 Rotation does not migrate existing evidence: anything encrypted under the old
 public key stays openable only with the old key (see Limits).
+
+Signed posting is optional for now. Each guardian's `sign_key` (printed by
+`keygen`, or by `signkey` for an existing guardian) goes in their entry in
+`config.json`; `orizu senders > senders.json` then writes the list to give the
+relay with `-senders`. The shared token keeps working alongside it, so a sender
+is only truly revocable once the token is retired.
 
 ## Limits and planned fixes
 

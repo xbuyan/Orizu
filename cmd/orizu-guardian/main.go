@@ -23,6 +23,8 @@ func main() {
 	switch os.Args[1] {
 	case "keygen":
 		err = runKeygen()
+	case "signkey":
+		err = runSignKey()
 	case "poll":
 		err = runPoll()
 	case "recover":
@@ -39,5 +41,5 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: orizu-guardian <keygen|poll|recover>")
+	fmt.Fprintln(os.Stderr, "Usage: orizu-guardian <keygen|signkey|poll|recover>")
 }

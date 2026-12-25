@@ -55,6 +55,20 @@ func TestSignedPost(t *testing.T) {
 	if err := NewClient(ts.URL, "").WithSigner(key).Post("g1", y); err != nil {
 		t.Errorf("signing client: %v", err)
 	}
+
+	// While the token still exists, either proof is enough.
+	server.postToken = "tok"
+	for name, c := range map[string]*Client{
+		"good token, unlisted key": NewClient(ts.URL, "tok").WithSigner(stranger),
+		"bad token, listed key":    NewClient(ts.URL, "bad").WithSigner(key),
+	} {
+		if err := c.Post("g1", []byte(name)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if err := NewClient(ts.URL, "bad").WithSigner(stranger).Post("g1", y); err == nil {
+		t.Error("bad token and unlisted key accepted")
+	}
 }
 
 func TestParseSenders(t *testing.T) {

@@ -29,13 +29,16 @@ const (
 type Guardian struct {
 	ID     string   `json:"id"`
 	PubKey [32]byte `json:"-"`
+	// SignKey is the guardian's Ed25519 public key; nil if not yet given.
+	SignKey []byte `json:"-"`
 }
 
 // guardianJSON is the on-disk shape; PubKey is base64 in the file but a
 // fixed-size array in memory (what alert.Seal expects).
 type guardianJSON struct {
-	ID     string `json:"id"`
-	PubKey string `json:"pub_key"`
+	ID      string `json:"id"`
+	PubKey  string `json:"pub_key"`
+	SignKey []byte `json:"sign_key,omitempty"` // base64 in the file
 }
 
 // Config is Orizu's local configuration.
@@ -111,7 +114,10 @@ func Load(path string) (*Config, error) {
 		var pubKey [32]byte
 		copy(pubKey[:], keyBytes)
 
-		guardians[i] = Guardian{ID: g.ID, PubKey: pubKey}
+		if len(g.SignKey) != 0 && len(g.SignKey) != 32 {
+			return nil, ErrInvalidPubKey
+		}
+		guardians[i] = Guardian{ID: g.ID, PubKey: pubKey, SignKey: g.SignKey}
 	}
 
 	return &Config{RelayURL: raw.RelayURL, PostToken: raw.PostToken, Guardians: guardians, Threshold: threshold}, nil

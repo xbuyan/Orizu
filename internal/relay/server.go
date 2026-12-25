@@ -173,9 +173,11 @@ func (s *Server) checkPostAuth(r *http.Request) bool {
 // exactly as received — this server never inspects, decrypts, or
 // interprets it.
 func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
-	// A signed post is checked after the body is read; a token post before.
+	// Either proof is enough: the shared token, or a registered signature,
+	// which is checked once the body has been read.
+	tokenOK := s.checkPostAuth(r)
 	signed := s.signed != nil && r.Header.Get(headerSignature) != ""
-	if !signed && !s.checkPostAuth(r) {
+	if !tokenOK && !signed {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -196,7 +198,7 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if signed && !s.signed.check(r.Header, guardianID, body, s.now()) {
+	if !tokenOK && !s.signed.check(r.Header, guardianID, body, s.now()) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}

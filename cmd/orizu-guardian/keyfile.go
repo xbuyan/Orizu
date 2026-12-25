@@ -16,8 +16,9 @@ import (
 type keyFile struct {
 	ID       string `json:"id"`
 	RelayURL string `json:"relay_url"`
-	PubKey   string `json:"pub_key"`  // base64
-	PrivKey  string `json:"priv_key"` // base64 — never shared with anyone
+	PubKey   string `json:"pub_key"`             // base64
+	PrivKey  string `json:"priv_key"`            // base64 — never shared with anyone
+	SignSeed string `json:"sign_seed,omitempty"` // base64 — never shared
 }
 
 func guardianDir() (string, error) {

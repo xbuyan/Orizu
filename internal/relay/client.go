@@ -63,8 +63,8 @@ func NewClient(baseURL string, postToken string) *Client {
 	}
 }
 
-// WithSigner makes Post sign each request with key. The key must be listed
-// in the relay's senders.
+// WithSigner makes Post also sign each request with key, for relays that
+// have it in their senders list.
 func (c *Client) WithSigner(key ed25519.PrivateKey) *Client {
 	c.signer = key
 	return c
@@ -84,10 +84,13 @@ func (c *Client) Post(guardianID string, blob []byte) error {
 			return fmt.Errorf("relay: building request: %w", err)
 		}
 		req.Header.Set("Content-Type", "application/octet-stream")
+		// Both are sent when both exist, so a relay with or without a
+		// senders list accepts the post.
+		if c.postToken != "" {
+			req.Header.Set("Authorization", "Bearer "+c.postToken)
+		}
 		if c.signer != nil {
 			signRequest(req, c.signer, guardianID, blob, time.Now())
-		} else {
-			req.Header.Set("Authorization", "Bearer "+c.postToken)
 		}
 
 		resp, err := c.httpClient.Do(req)
