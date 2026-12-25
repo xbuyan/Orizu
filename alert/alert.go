@@ -59,6 +59,8 @@ type Alert struct {
 	Type      Type      `json:"type"`
 	Timestamp time.Time `json:"timestamp"`
 	Data      []byte    `json:"data,omitempty"`
+	// Signature is the owner's Ed25519 signature; see Sign.
+	Signature []byte `json:"sig,omitempty"`
 }
 
 // Sentinel errors returned by this package.
