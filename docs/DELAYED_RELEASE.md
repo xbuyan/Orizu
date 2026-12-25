@@ -222,6 +222,17 @@ Settled on 2026-12-21. None of this is built yet.
 10. **Owner learns of a request.** At `checkin` and `status`, and through an
     `orizu watch` command that polls on a schedule.
 
+Settled while writing the library (`release`), and open to change:
+
+- A hold typed with the duress passphrase does not count, like a veto.
+- An owner veto removes the requests it names and every request dated no later
+  than it. Duress signals from before a genuine veto no longer count.
+- The hold signed last replaces any earlier one, so an owner can lift a hold.
+- A request is rejected if the reader has seen a check-in showing the owner was
+  on time when it was filed.
+- Duress shortens the delay even for a request already pending, so one that has
+  waited 48 hours matures at once.
+
 ## 9. What this does not solve
 
 - Guardians who are willing to wait, and the owner dead: release follows.
