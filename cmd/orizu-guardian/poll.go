@@ -94,6 +94,8 @@ func pollReport(w io.Writer, blobs [][]byte, pubKey, privKey *[32]byte, statePat
 			fmt.Fprintf(w, "  [%d] *** DURESS ALERT *** at %s\n", i+1, a.Timestamp.Format("2006-01-02 15:04:05 MST"))
 		case alert.Liveness:
 			fmt.Fprintf(w, "  [%d] liveness check-in at %s\n", i+1, a.Timestamp.Format("2006-01-02 15:04:05 MST"))
+		case alert.Appointment:
+			fmt.Fprintf(w, "  [%d] the owner's keys, sent %s\n", i+1, a.Timestamp.Format("2006-01-02 15:04:05 MST"))
 		case alert.Share:
 			if err := save(a); err != nil {
 				fmt.Fprintf(w, "  [%d] received a share but failed to save it: %v\n", i+1, err)

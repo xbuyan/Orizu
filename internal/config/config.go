@@ -51,13 +51,22 @@ type Config struct {
 	// number of guardians (every guardian must cooperate), which is
 	// exactly the behaviour of every earlier Orizu version.
 	Threshold int `json:"-"`
+	// Alternates hold no share. They are told what guardians are told and
+	// will be able to veto a release.
+	Alternates []Guardian `json:"-"`
+}
+
+// Everyone returns the guardians followed by the alternates.
+func (c *Config) Everyone() []Guardian {
+	return append(append([]Guardian{}, c.Guardians...), c.Alternates...)
 }
 
 type configJSON struct {
-	RelayURL  string         `json:"relay_url"`
-	PostToken string         `json:"post_token"`
-	Threshold int            `json:"threshold,omitempty"`
-	Guardians []guardianJSON `json:"guardians"`
+	RelayURL   string         `json:"relay_url"`
+	PostToken  string         `json:"post_token"`
+	Threshold  int            `json:"threshold,omitempty"`
+	Guardians  []guardianJSON `json:"guardians"`
+	Alternates []guardianJSON `json:"alternates,omitempty"`
 }
 
 // Sentinel errors returned by this package.
@@ -67,7 +76,7 @@ var (
 	ErrWrongGuardianCount = fmt.Errorf("config: between %d and %d guardians are required", MinGuardians, MaxGuardians)
 	ErrInvalidThreshold   = errors.New("config: threshold must be at least 2 and no more than the number of guardians")
 	ErrInvalidPubKey      = errors.New("config: guardian public key must be 32 bytes, base64-encoded")
-	ErrDuplicateGuardian  = errors.New("config: guardian ids must be unique")
+	ErrDuplicateGuardian  = errors.New(`config: guardian and alternate ids must be unique, and not "owner"`)
 )
 
 // Load reads and validates a Config from path.
@@ -99,28 +108,37 @@ func Load(path string) (*Config, error) {
 		return nil, ErrInvalidThreshold
 	}
 
-	seen := make(map[string]bool, len(raw.Guardians))
-	guardians := make([]Guardian, len(raw.Guardians))
-	for i, g := range raw.Guardians {
-		if seen[g.ID] {
-			return nil, ErrDuplicateGuardian
-		}
-		seen[g.ID] = true
+	// "owner" names the owner's own relay inbox.
+	seen := map[string]bool{"owner": true}
+	parse := func(list []guardianJSON) ([]Guardian, error) {
+		out := make([]Guardian, len(list))
+		for i, g := range list {
+			if seen[g.ID] {
+				return nil, ErrDuplicateGuardian
+			}
+			seen[g.ID] = true
 
-		keyBytes, err := base64.StdEncoding.DecodeString(g.PubKey)
-		if err != nil || len(keyBytes) != 32 {
-			return nil, ErrInvalidPubKey
+			keyBytes, err := base64.StdEncoding.DecodeString(g.PubKey)
+			if err != nil || len(keyBytes) != 32 {
+				return nil, ErrInvalidPubKey
+			}
+			if len(g.SignKey) != 0 && len(g.SignKey) != 32 {
+				return nil, ErrInvalidPubKey
+			}
+			out[i] = Guardian{ID: g.ID, PubKey: [32]byte(keyBytes), SignKey: g.SignKey}
 		}
-		var pubKey [32]byte
-		copy(pubKey[:], keyBytes)
-
-		if len(g.SignKey) != 0 && len(g.SignKey) != 32 {
-			return nil, ErrInvalidPubKey
-		}
-		guardians[i] = Guardian{ID: g.ID, PubKey: pubKey, SignKey: g.SignKey}
+		return out, nil
+	}
+	guardians, err := parse(raw.Guardians)
+	if err != nil {
+		return nil, err
+	}
+	alternates, err := parse(raw.Alternates)
+	if err != nil {
+		return nil, err
 	}
 
-	return &Config{RelayURL: raw.RelayURL, PostToken: raw.PostToken, Guardians: guardians, Threshold: threshold}, nil
+	return &Config{RelayURL: raw.RelayURL, PostToken: raw.PostToken, Guardians: guardians, Threshold: threshold, Alternates: alternates}, nil
 }
 
 // Fingerprint computes a short, human-comparable representation of a

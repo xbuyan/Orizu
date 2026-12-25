@@ -31,7 +31,9 @@ import (
 // returning wrong bytes.
 type SharePayload struct {
 	// OwnerKey is the owner's Ed25519 public key, which guardians pin.
-	OwnerKey    []byte       `json:"owner_key,omitempty"`
+	OwnerKey []byte `json:"owner_key,omitempty"`
+	// OwnerBoxKey is where messages to the owner are sealed.
+	OwnerBoxKey []byte       `json:"owner_box_key,omitempty"`
 	Share       shamir.Share `json:"share"`
 	Fingerprint []byte       `json:"fingerprint"`
 	// Threshold is k, the number of payloads needed to recover. Payloads

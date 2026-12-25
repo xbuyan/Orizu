@@ -58,7 +58,7 @@ func confirmGuardianFingerprints(cfg *config.Config) error {
 	fmt.Println("real defense against a substituted public key. See each guardian's own")
 	fmt.Println("`orizu-guardian keygen` output for the fingerprint they should have told you.")
 	fmt.Println()
-	for _, g := range cfg.Guardians {
+	for _, g := range cfg.Everyone() {
 		fmt.Printf("  %s: %s\n", g.ID, g.Fingerprint())
 	}
 	fmt.Println()
@@ -132,11 +132,17 @@ func generateAndDistributeKeypair(cfg *config.Config, owner ed25519.PrivateKey) 
 	// recovery's package doc for why this matters.
 	fingerprint := recovery.Fingerprint(privKey[:])
 
+	keys, err := ownerKeys(owner)
+	if err != nil {
+		return pubKey, nil, err
+	}
+
 	client := relay.NewClient(cfg.RelayURL, cfg.PostToken).WithSigner(owner)
 	now := time.Now()
 
 	for i, guardian := range cfg.Guardians {
-		payload := recovery.SharePayload{OwnerKey: owner.Public().(ed25519.PublicKey), Share: shares[i], Fingerprint: fingerprint, Threshold: cfg.Threshold}
+		payload := keys
+		payload.Share, payload.Fingerprint, payload.Threshold = shares[i], fingerprint, cfg.Threshold
 		shareData, err := json.Marshal(payload)
 		if err != nil {
 			return pubKey, sent, fmt.Errorf("encoding share for %s: %w", guardian.ID, err)
@@ -157,6 +163,12 @@ func generateAndDistributeKeypair(cfg *config.Config, owner ed25519.PrivateKey) 
 			return pubKey, sent, fmt.Errorf("delivering share to %s failed: %w (already sent to: %v — do not assume they can be combined; consider re-running once the issue is fixed, after checking whether already-sent guardians should discard their share)", guardian.ID, err, sent)
 		}
 		sent = append(sent, guardian.ID)
+	}
+
+	// Alternates get no share, only the owner's keys. A failure here is
+	// reported but does not undo the distribution.
+	if failed, err := appoint(cfg, owner, cfg.Alternates); err != nil || len(failed) > 0 {
+		fmt.Println("Some alternates were not reached; run `orizu appoint` later.", err)
 	}
 
 	// privKey and shares fall out of scope here — this is the only place

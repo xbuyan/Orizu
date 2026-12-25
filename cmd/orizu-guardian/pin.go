@@ -17,6 +17,7 @@ import (
 
 type pinFile struct {
 	PublicKey []byte `json:"owner_public_key"`
+	BoxKey    []byte `json:"owner_box_key,omitempty"`
 }
 
 // checkSignatures returns the alerts that may be acted on. The owner's key
@@ -36,27 +37,33 @@ func checkSignatures(w io.Writer, alerts []alert.Alert, pubKey *[32]byte, pinPat
 		}
 	}
 
+	// A share or an appointment carries the owner's keys. The first one
+	// pins them; a later one may only add a missing inbox key, and only if
+	// the pinned owner signed it.
 	for _, a := range alerts {
-		if pin.PublicKey != nil || a.Type != alert.Share {
+		if a.Type != alert.Share && a.Type != alert.Appointment {
 			continue
 		}
-		var share recovery.SharePayload
-		if json.Unmarshal(a.Data, &share) != nil || !a.Verify(share.OwnerKey, pubKey) {
+		var keys recovery.SharePayload
+		if json.Unmarshal(a.Data, &keys) != nil {
 			continue
 		}
-		pin.PublicKey = share.OwnerKey
-		data, err := json.Marshal(pin)
-		if err != nil {
+		first := pin.PublicKey == nil
+		signer := pin.PublicKey
+		if first {
+			signer = keys.OwnerKey
+		}
+		if !a.Verify(signer, pubKey) || (!first && (pin.BoxKey != nil || len(keys.OwnerBoxKey) != 32)) {
+			continue
+		}
+		pin.PublicKey, pin.BoxKey = signer, keys.OwnerBoxKey
+		if err := savePin(pinPath, pin); err != nil {
 			return nil, err
 		}
-		if err := os.MkdirAll(filepath.Dir(pinPath), 0o700); err != nil {
-			return nil, err
+		if first {
+			g := config.Guardian{PubKey: [32]byte(signer)}
+			fmt.Fprintf(w, "Owner key pinned. Fingerprint: %s\nCheck it with the owner. If it differs, delete %s (and share.json if this poll saved one) and tell them.\n", g.Fingerprint(), pinPath)
 		}
-		if err := os.WriteFile(pinPath, data, 0o600); err != nil {
-			return nil, fmt.Errorf("saving the owner key: %w", err)
-		}
-		g := config.Guardian{PubKey: [32]byte(share.OwnerKey)}
-		fmt.Fprintf(w, "Owner key pinned. Fingerprint: %s\nCheck it with the owner. If it differs, delete %s and share.json and tell them.\n", g.Fingerprint(), pinPath)
 	}
 
 	if pin.PublicKey == nil {
@@ -75,4 +82,18 @@ func checkSignatures(w io.Writer, alerts []alert.Alert, pubKey *[32]byte, pinPat
 		fmt.Fprintf(w, "Warning: REJECTED %d alert(s) not signed by the owner. They are ignored below.\n", n)
 	}
 	return good, nil
+}
+
+func savePin(path string, pin pinFile) error {
+	data, err := json.Marshal(pin)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return fmt.Errorf("saving the owner key: %w", err)
+	}
+	return nil
 }

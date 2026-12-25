@@ -121,7 +121,7 @@ func notifyGuardians(owner ed25519.PrivateKey, duress bool, now time.Time) {
 		a = alert.NewLivenessAlert(now)
 	}
 
-	for _, guardian := range cfg.Guardians {
+	for _, guardian := range cfg.Everyone() {
 		sealed, err := alert.Seal(a.Sign(owner, &guardian.PubKey), &guardian.PubKey)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "guardian notify: sealing for", guardian.ID, "failed:", err)

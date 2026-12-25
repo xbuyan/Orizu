@@ -52,6 +52,9 @@ const Liveness Type = "liveness"
 // indefinitely, unlike a routine Liveness ping.
 const Share Type = "share"
 
+// Appointment carries the owner's public keys to a guardian or alternate.
+const Appointment Type = "appointment"
+
 // Alert is the plaintext payload, sealed before it ever leaves the device.
 // Data is only populated for Share alerts; it's empty for Duress and
 // Liveness, which carry no payload beyond their type and timestamp.
