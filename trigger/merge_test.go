@@ -49,11 +49,14 @@ func TestMerge_OlderAlertDoesNotReplaceRemembered(t *testing.T) {
 	}
 }
 
-func TestMerge_IgnoresOtherAlertTypes(t *testing.T) {
-	d := alert.NewDuressAlert(mergeNow.Add(-time.Hour))
-	_, found, _ := Merge(time.Time{}, false, []alert.Alert{d}, mergeNow)
-	if found {
-		t.Fatal("a duress alert must not count as liveness")
+func TestMerge_DuressCountsAsACheckInButSharesDoNot(t *testing.T) {
+	at := mergeNow.Add(-time.Hour)
+	latest, found, _ := Merge(time.Time{}, false, []alert.Alert{alert.NewDuressAlert(at)}, mergeNow)
+	if !found || !latest.Equal(at) {
+		t.Fatalf("duress check-in: (%v, %v), want %v", latest, found, at)
+	}
+	if _, found, _ := Merge(time.Time{}, false, []alert.Alert{alert.NewShareAlert(nil, at)}, mergeNow); found {
+		t.Fatal("a share must not count as a check-in")
 	}
 }
 

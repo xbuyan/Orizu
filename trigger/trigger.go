@@ -82,17 +82,19 @@ const MaxClockSkew = 24 * time.Hour
 
 // Merge returns the newest liveness time a guardian knows about: the later
 // of remembered (the newest one kept from earlier polls) and the newest
-// Liveness alert in alerts. The relay forgets alerts after relay.DefaultExpiry,
+// Liveness or Duress alert in alerts. A duress check-in sends only the Duress
+// alert, so that it costs the same one post as any check-in, and it still
+// shows the owner was there. The relay forgets alerts after relay.DefaultExpiry,
 // so a guardian that kept nothing between polls would lose the owner's last
 // check-in and could not tell silence from "never heard anything".
 //
-// Liveness alerts stamped more than MaxClockSkew after now are skipped and
+// Check-in alerts stamped more than MaxClockSkew after now are skipped and
 // counted in ignoredFuture; they are never returned, so they can never be
 // remembered either.
 func Merge(remembered time.Time, hasRemembered bool, alerts []alert.Alert, now time.Time) (latest time.Time, found bool, ignoredFuture int) {
 	latest, found = remembered, hasRemembered
 	for _, a := range alerts {
-		if a.Type != alert.Liveness {
+		if a.Type != alert.Liveness && a.Type != alert.Duress {
 			continue
 		}
 		if a.Timestamp.After(now.Add(MaxClockSkew)) {

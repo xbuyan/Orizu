@@ -207,7 +207,8 @@ func TestPoll_DuressAndShareAreStillReported(t *testing.T) {
 	if e.saved != 1 {
 		t.Fatalf("share saved %d times, want 1", e.saved)
 	}
-	mustContain(t, out, "no liveness signal received yet")
+	// A duress check-in is still a check-in.
+	mustContain(t, out, "Status: OK")
 }
 
 func TestLivenessFile_RoundTripAndMissing(t *testing.T) {
