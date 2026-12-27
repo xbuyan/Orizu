@@ -31,6 +31,10 @@ type Rules struct {
 	OwnerKey   ed25519.PublicKey
 	Guardians  map[string]ed25519.PublicKey
 	Alternates map[string]ed25519.PublicKey
+	// Unverified is for a reader with no evidence about the owner, such as a
+	// relay: requests are taken without their reason being checked, and
+	// duress never shortens the delay.
+	Unverified bool
 }
 
 // Evidence is what the evaluator has itself received from the owner, in
@@ -108,7 +112,7 @@ func Evaluate(r Rules, ev Evidence, msgs []Message, now time.Time) (State, error
 	// Duress counts only if it came after the last genuine veto.
 	var st State
 	for _, d := range duress {
-		if d.Unix() > vetoedAt && d.Unix() <= latest {
+		if !r.Unverified && d.Unix() > vetoedAt && d.Unix() <= latest {
 			st.Duress = true
 		}
 	}
@@ -116,11 +120,12 @@ func Evaluate(r Rules, ev Evidence, msgs []Message, now time.Time) (State, error
 	// Each guardian's earliest request that was allowed when it was filed.
 	first := map[string]int64{}
 	for _, m := range requests {
-		if m.SignedAt <= vetoedAt || named[string(m.ID())] || !allowed(m, ev, duress) {
+		// Signed or received no later than the veto: either way it is gone.
+		if min(m.SignedAt, m.at()) <= vetoedAt || named[string(m.ID())] || (!r.Unverified && !allowed(m, ev, duress)) {
 			continue
 		}
-		if at, ok := first[m.From]; !ok || m.SignedAt < at {
-			first[m.From] = m.SignedAt
+		if at, ok := first[m.From]; !ok || m.at() < at {
+			first[m.From] = m.at()
 		}
 	}
 	var times []int64
@@ -154,10 +159,10 @@ func Evaluate(r Rules, ev Evidence, msgs []Message, now time.Time) (State, error
 	matureAt := since.Add(delay)
 
 	// Each alternate veto made while waiting restarts the clock.
-	slices.SortFunc(altVetos, func(a, b Message) int { return int(a.SignedAt - b.SignedAt) })
+	slices.SortFunc(altVetos, func(a, b Message) int { return int(a.at() - b.at()) })
 	used := 0
 	for _, v := range altVetos {
-		at := time.Unix(v.SignedAt, 0).UTC()
+		at := time.Unix(v.at(), 0).UTC()
 		if used < MaxAlternateVetos && !at.Before(since) && at.Before(matureAt) {
 			matureAt = at.Add(delay)
 			used++

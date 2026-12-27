@@ -65,6 +65,7 @@ type Server struct {
 	now       func() time.Time // overridable for tests; defaults to time.Now
 	postToken string
 	signed    *signedAuth // nil until AllowSenders
+	vaultMu   sync.Mutex
 
 	limiterMu sync.Mutex
 	limiters  map[string]*rate.Limiter
@@ -105,6 +106,9 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /alerts/{guardianID}", s.handlePost)
 	mux.HandleFunc("GET /alerts/{guardianID}", s.handleGet)
+	mux.HandleFunc("POST /vaults", s.handleRegister)
+	mux.HandleFunc("POST /vaults/{id}/messages", s.handleVaultMessage)
+	mux.HandleFunc("GET /vaults/{id}", s.handleVault)
 	return s.rateLimitMiddleware(mux)
 }
 

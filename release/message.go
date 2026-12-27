@@ -52,6 +52,19 @@ type Message struct {
 	UnderDuress uint8 `json:"under_duress"`
 
 	Signature []byte `json:"sig"`
+
+	// Received is when the reader got a guardian's or alternate's message
+	// (the owner's messages always count from SignedAt),
+	// for a reader that must not trust SignedAt. It is never sent or signed.
+	Received int64 `json:"-"`
+}
+
+// at is when the message counts as made.
+func (m Message) at() int64 {
+	if m.Received != 0 {
+		return m.Received
+	}
+	return m.SignedAt
 }
 
 func (m Message) signedBytes() []byte {

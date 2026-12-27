@@ -186,6 +186,17 @@ Settled on 2026-12-27:
 - A relay must time each request by when it received it, never by the
   `signed_at` a guardian wrote, or a backdated request would skip the wait.
 
+Settled while writing the relay, and open to change:
+
+- A relay needs `-senders`, with the owner on the list, to accept a vault.
+- A vault cannot be changed once registered. A new signing key or delay needs
+  `rotate`.
+- A relay times guardians' and alternates' messages by their arrival, and the
+  owner's by the time the owner signed, so an old veto cannot be replayed to
+  block later requests.
+- A relay has no evidence about the owner, so for now it takes requests
+  without checking their reason, and duress never shortens its delay.
+
 ## 7. Phased build order
 
 Before phase 1, a browser prototype of the Level 1 flow (request, wait on a
