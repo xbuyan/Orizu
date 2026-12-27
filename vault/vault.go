@@ -1,8 +1,7 @@
 // Package vault is the cryptography of Orizu's Level 2 delayed release. The
 // evidence key is locked under a random token, guardians hold shares of the
 // locked key, and relays hold shares of the token. Neither group can open
-// the evidence alone. It does no file or network access, and no command uses
-// it yet. See docs/DELAYED_RELEASE.md, section 6.
+// the evidence alone. It does no file or network access. See docs/DELAYED_RELEASE.md, section 6.
 package vault
 
 import (

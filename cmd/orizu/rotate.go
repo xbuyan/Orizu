@@ -108,6 +108,9 @@ func runRotate() error {
 	}
 
 	st.SetID = setID
+	if len(cfg.VaultRelays) > 0 {
+		st.Vaults = append(st.Vaults, vaultRef{SetID: setID, Relays: cfg.VaultRelays})
+	}
 	if err := saveState(st); err != nil {
 		return err
 	}

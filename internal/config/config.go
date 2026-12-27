@@ -6,6 +6,7 @@
 package config
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -13,7 +14,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
+
+	"github.com/xbuyan/orizu/vault"
 )
 
 const (
@@ -56,6 +60,10 @@ type Config struct {
 	Alternates []Guardian `json:"-"`
 	// DelayDays is the release waiting period, 3 to 90; 0 means 14.
 	DelayDays int `json:"-"`
+	// VaultRelays turns on Level 2 at the next distribute or rotate: each
+	// holds a share of the token, VaultThreshold of which are needed.
+	VaultRelays    []string `json:"-"`
+	VaultThreshold int      `json:"-"`
 }
 
 // Everyone returns the guardians followed by the alternates.
@@ -70,6 +78,9 @@ type configJSON struct {
 	Guardians  []guardianJSON `json:"guardians"`
 	Alternates []guardianJSON `json:"alternates,omitempty"`
 	DelayDays  int            `json:"delay_days,omitempty"`
+
+	VaultRelays    []string `json:"vault_relays,omitempty"`
+	VaultThreshold int      `json:"vault_threshold,omitempty"`
 }
 
 // Sentinel errors returned by this package.
@@ -144,7 +155,16 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 
-	return &Config{RelayURL: raw.RelayURL, PostToken: raw.PostToken, Guardians: guardians, Threshold: threshold, Alternates: alternates, DelayDays: raw.DelayDays}, nil
+	vaultThreshold := 0
+	if len(raw.VaultRelays) > 0 {
+		vaultThreshold = cmp.Or(raw.VaultThreshold, vault.DefaultThreshold)
+		distinct := slices.Compact(slices.Sorted(slices.Values(raw.VaultRelays)))
+		if len(distinct) != len(raw.VaultRelays) || vaultThreshold < 2 || vaultThreshold > len(distinct) || len(distinct) > vault.MaxRelays {
+			return nil, errors.New("config: vault_relays needs 2 to 10 different relays, and vault_threshold between 2 and their number")
+		}
+	}
+
+	return &Config{VaultRelays: raw.VaultRelays, VaultThreshold: vaultThreshold, RelayURL: raw.RelayURL, PostToken: raw.PostToken, Guardians: guardians, Threshold: threshold, Alternates: alternates, DelayDays: raw.DelayDays}, nil
 }
 
 // Fingerprint computes a short, human-comparable representation of a

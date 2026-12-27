@@ -14,6 +14,7 @@ import (
 	"github.com/xbuyan/orizu/internal/config"
 	"github.com/xbuyan/orizu/internal/relay"
 	"github.com/xbuyan/orizu/recovery"
+	"github.com/xbuyan/orizu/vault"
 	"github.com/xbuyan/sharekit/shamir"
 	"golang.org/x/crypto/nacl/box"
 )
@@ -116,7 +117,23 @@ func generateAndDistributeKeypair(cfg *config.Config, owner ed25519.PrivateKey) 
 	}
 	pubKey = *pub
 
-	shares, err := shamir.SplitKN(privKey[:], cfg.Threshold, len(cfg.Guardians))
+	// With vault relays the guardians split the locked key instead, and the
+	// relays are registered first, so a failure there sends nothing.
+	secret := privKey[:]
+	if len(cfg.VaultRelays) > 0 {
+		locked, token, err := lockForVaults(cfg, owner, secret, recovery.Fingerprint)
+		if err != nil {
+			return pubKey, nil, nil, err
+		}
+		secret = locked
+		fmt.Println()
+		fmt.Println("=== Print this token backup, keep it safe, and do not store it on this computer ===")
+		fmt.Println(vault.Backup(token))
+		fmt.Println("Without it and without your relays, your evidence can never be opened.")
+		fmt.Println()
+	}
+
+	shares, err := shamir.SplitKN(secret, cfg.Threshold, len(cfg.Guardians))
 	if err != nil {
 		return pubKey, nil, nil, fmt.Errorf("splitting private key: %w", err)
 	}
@@ -130,11 +147,14 @@ func generateAndDistributeKeypair(cfg *config.Config, owner ed25519.PrivateKey) 
 	// a future recovery ceremony detect a corrupted or mismatched share
 	// instead of silently reconstructing the wrong key — see
 	// recovery's package doc for why this matters.
-	fingerprint := recovery.Fingerprint(privKey[:])
+	fingerprint := recovery.Fingerprint(secret)
 
 	keys, err := ownerKeys(cfg, owner)
 	if err != nil {
 		return pubKey, nil, nil, err
+	}
+	if len(cfg.VaultRelays) > 0 {
+		keys.VaultRelays, keys.VaultThreshold = cfg.VaultRelays, cfg.VaultThreshold
 	}
 
 	client := relay.NewClient(cfg.RelayURL, cfg.PostToken).WithSigner(owner)
@@ -167,7 +187,7 @@ func generateAndDistributeKeypair(cfg *config.Config, owner ed25519.PrivateKey) 
 
 	// Alternates get no share, only the owner's keys. A failure here is
 	// reported but does not undo the distribution.
-	if failed, err := appoint(cfg, owner, cfg.Alternates); err != nil || len(failed) > 0 {
+	if failed, err := appoint(cfg, owner, fingerprint, cfg.VaultRelays, cfg.Alternates); err != nil || len(failed) > 0 {
 		fmt.Println("Some alternates were not reached; run `orizu appoint` later.", err)
 	}
 
@@ -252,6 +272,9 @@ func runDistribute() error {
 	}
 
 	st.SetID = setID
+	if len(cfg.VaultRelays) > 0 {
+		st.Vaults = append(st.Vaults, vaultRef{SetID: setID, Relays: cfg.VaultRelays})
+	}
 	if err := saveState(st); err != nil {
 		return err
 	}

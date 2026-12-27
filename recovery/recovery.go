@@ -42,6 +42,10 @@ type SharePayload struct {
 	// requests. They travel with the owner's keys.
 	Members   []Member `json:"members,omitempty"`
 	DelayDays int      `json:"delay_days,omitempty"`
+	// VaultRelays hold shares of a token, VaultThreshold of which are
+	// needed. With them, what the guardians rebuild is a locked key.
+	VaultRelays    []string `json:"vault_relays,omitempty"`
+	VaultThreshold int      `json:"vault_threshold,omitempty"`
 	// OwnerKey is the owner's Ed25519 public key, which guardians pin.
 	OwnerKey []byte `json:"owner_key,omitempty"`
 	// OwnerBoxKey is where messages to the owner are sealed.

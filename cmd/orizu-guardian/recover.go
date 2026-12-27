@@ -48,11 +48,16 @@ import (
 //
 //	orizu-guardian recover p1.json p2.json ... | sentinel decrypt sealed.json - output.txt
 func runRecover() error {
-	if len(os.Args) < 4 {
-		return fmt.Errorf("usage: orizu-guardian recover <payload1.json> <payload2.json> ... <payloadK.json> (exactly k files; k is stored in each payload)")
+	args := os.Args[2:]
+	backup := len(args) > 0 && args[0] == "--backup"
+	if backup {
+		args = args[1:]
+	}
+	if len(args) < 2 {
+		return fmt.Errorf("usage: orizu-guardian recover [--backup] <payload1.json> <payload2.json> ... <payloadK.json> (exactly k files; k is stored in each payload)")
 	}
 
-	paths := os.Args[2:]
+	paths := args
 	payloads := make([]recovery.SharePayload, len(paths))
 	for i, path := range paths {
 		data, err := os.ReadFile(path)
@@ -83,6 +88,12 @@ func runRecover() error {
 	}
 	if err != nil {
 		return fmt.Errorf("recovery failed: %w", err)
+	}
+
+	if payloads[0].VaultThreshold > 0 {
+		if secret, err = unlockSecret(secret, payloads[0], backup); err != nil {
+			return err
+		}
 	}
 
 	fmt.Fprintln(os.Stderr, "Recovery successful.")

@@ -59,6 +59,7 @@ func runCheckIn() error {
 	if cfg, err := loadConfig(); err == nil {
 		showRequests(os.Stdout, cfg, priv, now)
 	}
+	reportVaults(os.Stdout, s.Vaults, s.Identity.Public)
 	return nil
 }
 

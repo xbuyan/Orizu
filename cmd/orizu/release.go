@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/xbuyan/orizu/alert"
@@ -297,6 +298,9 @@ func keySets(s *ownerState, pending []note) [][]byte {
 	for _, r := range pending {
 		addSet(r.SetID)
 	}
+	for _, v := range s.Vaults {
+		addSet(v.SetID)
+	}
 	return sets
 }
 
@@ -318,7 +322,15 @@ func sendOwnerMessage(cfg *config.Config, s *ownerState, owner ed25519.PrivateKe
 		m.SetID = set
 		messages = append(messages, m.Sign(owner))
 	}
-	return deliver(cfg, owner, messages, now)
+	// Both, whatever fails: the relays are what hold the release back.
+	err := deliver(cfg, owner, messages, now)
+	if failed := postToVaults(s.Vaults, s.Identity.Public, messages); len(failed) > 0 {
+		for _, f := range failed {
+			fmt.Fprintln(os.Stderr, "Could not reach vault relay", f)
+		}
+		err = errors.Join(err, errNotOnRelays)
+	}
+	return err
 }
 
 // veto sends a veto of everything filed up to now.
@@ -474,9 +486,15 @@ func runWatch() error {
 	}
 	clear(owner)
 	fmt.Println("Watching for release requests every", every, "(Ctrl+C to stop).")
-	seen := -1
+	seen, lastVaults := -1, ""
 	for {
 		watchOnce(os.Stdout, cfg, &boxPub, &boxPriv, &seen, time.Now())
+		var vaults strings.Builder
+		reportVaults(&vaults, s.Vaults, s.Identity.Public)
+		if text := vaults.String(); text != lastVaults {
+			lastVaults = text
+			fmt.Print(text)
+		}
 		time.Sleep(every)
 	}
 }

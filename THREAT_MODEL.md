@@ -54,6 +54,13 @@ table pairs each gap with its fix; this file keeps the reasoning.
 - **Early release by k guardians.** The delay, veto and hold are checked by
   `orizu-guardian recover` only. k guardians with other software, or with a
   set that has no sign keys, are not delayed.
+- **Level 2 trusts relay operators.** Any threshold of them can release the
+  token early, which helps only someone who also has k guardian shares. If too
+  many are lost and there is no printed token, the evidence is gone. A relay
+  stores its token share unencrypted, and learns who is in a vault, when
+  requests and vetoes arrive, and whether a veto was under duress.
+- **The printed token skips the relays.** Whoever has it and k shares is not
+  delayed.
 - **A coercer can see that guardians filed.** `checkin` and `status` list
   requests, without the reason. A request filed while the owner is on time
   suggests a duress signal.

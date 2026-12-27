@@ -25,6 +25,11 @@ type pinFile struct {
 	Threshold int               `json:"threshold,omitempty"`
 	DelayDays int               `json:"delay_days,omitempty"`
 	ListedAt  time.Time         `json:"listed_at,omitempty"`
+
+	// The key set and, at Level 2, the relays holding its token.
+	SetID          []byte   `json:"set_id,omitempty"`
+	VaultRelays    []string `json:"vault_relays,omitempty"`
+	VaultThreshold int      `json:"vault_threshold,omitempty"`
 }
 
 // checkSignatures returns the alerts that may be acted on. The owner's key
@@ -76,6 +81,7 @@ func checkSignatures(w io.Writer, alerts []alert.Alert, pubKey *[32]byte, pinPat
 		}
 		if newList {
 			pin.Members, pin.Threshold, pin.DelayDays, pin.ListedAt = keys.Members, keys.Threshold, keys.DelayDays, a.Timestamp
+			pin.SetID, pin.VaultRelays, pin.VaultThreshold = keys.Fingerprint, keys.VaultRelays, keys.VaultThreshold
 		}
 		if err := savePin(pinPath, pin); err != nil {
 			return nil, err

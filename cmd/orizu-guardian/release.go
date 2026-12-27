@@ -185,6 +185,7 @@ func loadContext() (*guardianContext, error) {
 	}
 	c.setID = share.Fingerprint
 	if c.setID == nil { // an alternate holds no share
+		c.setID = c.pin.SetID
 		for _, m := range c.ledger.Messages {
 			c.setID = m.SetID
 		}
@@ -218,6 +219,7 @@ func runStatus() error {
 		return err
 	}
 	describe(os.Stdout, st, c.pin.Threshold)
+	reportVaults(os.Stdout, c)
 	return nil
 }
 
@@ -248,7 +250,8 @@ func runRequest() error {
 	if err := writeJSON(filepath.Join(c.dir, "release.json"), c.ledger); err != nil {
 		return err
 	}
-	if err := send(c, key, m); err != nil {
+	// The relays first: at Level 2 they are what releases.
+	if err := errors.Join(sendToVaults(c, m), send(c, key, m)); err != nil {
 		return err
 	}
 	st, err := c.ledger.evaluate(c.pin, c.setID, now)
@@ -256,6 +259,7 @@ func runRequest() error {
 		return err
 	}
 	describe(os.Stdout, st, c.pin.Threshold)
+	reportVaults(os.Stdout, c)
 	return nil
 }
 
@@ -311,11 +315,12 @@ func runVeto() error {
 	}
 	now := time.Now()
 	m, err := c.newVeto(key, now)
-	if err != nil {
+	// Guardians can file with the relays alone, so their view counts too.
+	if err != nil && !vaultsWaiting(c) {
 		return err
 	}
 	// Deliver first: a veto that did not arrive must not look as if it had.
-	if err := send(c, key, m); err != nil {
+	if err := errors.Join(sendToVaults(c, m), send(c, key, m)); err != nil {
 		return err
 	}
 	c.ledger.add(c.pin, nil, []release.Message{m}, now)
@@ -327,6 +332,7 @@ func runVeto() error {
 		return err
 	}
 	describe(os.Stdout, st, c.pin.Threshold)
+	reportVaults(os.Stdout, c)
 	return nil
 }
 

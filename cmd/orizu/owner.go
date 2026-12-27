@@ -19,6 +19,9 @@ type ownerState struct {
 	LastCheckIn time.Time          `json:"last_check_in"`
 	// SetID names the distributed key set, for vetoes and holds.
 	SetID []byte `json:"set_id,omitempty"`
+	// Vaults lists every key set held by relays, old ones included: their
+	// shares still exist, so a veto must reach them too.
+	Vaults []vaultRef `json:"vaults,omitempty"`
 }
 
 var errOldState = errors.New("state.json was written by an older Orizu; run `orizu upgrade` once")

@@ -33,6 +33,8 @@ func runStatus() error {
 		fmt.Println("Status: OK — deadline", deadline.Format(time.RFC3339))
 	}
 
+	reportVaults(os.Stdout, s.Vaults, s.Identity.Public)
+
 	in, err := loadInbox()
 	if err != nil {
 		return err

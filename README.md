@@ -161,6 +161,34 @@ A veto only reaches a guardian who polls; `recover` polls first. The check is
 made by this tool only: k people with their shares and other software are not
 delayed.
 
+### Level 2: relays that hold back the key
+
+Level 1 binds only this tool. At Level 2 the guardians' shares rebuild a
+locked key, and the token that unlocks it is split among relays that release
+it only after the delay, by their own clocks.
+
+1. Run two or three relays, ideally with different operators, each with TLS
+   and `-senders` listing you (`orizu senders > senders.json`).
+2. Give every guardian a `sign_key`, and add to `config.json`:
+
+   ```json
+   "vault_relays": ["https://one.example", "https://two.example", "https://three.example"],
+   "vault_threshold": 2
+   ```
+
+3. Run `orizu distribute`, or `orizu rotate` for an existing set. **Print the
+   token backup it shows.** Without it and without your relays, the evidence
+   can never be opened.
+
+After that, `request`, `veto` and `hold` also go to the relays, and `checkin`,
+`status` and `watch` ask them. `recover` collects the token from them by
+itself, or takes the printed one with `recover --backup`. A relay cannot see
+your check-ins, so it applies the full delay even under duress, and does not
+check that you are overdue: veto anything you did not expect.
+
+Rotating does not remove an old vault or old shares. Vetoes still go to the
+old vaults.
+
 ## Limits and planned fixes
 
 Every gap known today, paired with what is planned. "Planned" means decided;
@@ -170,7 +198,7 @@ been reproduced with a test.
 
 | Gap | Why it matters | Fix |
 | --- | --- | --- |
-| The delay and veto are procedural: they bind this tool, not the shares. | k colluding or coerced guardians using other software can still release at any moment. Choosing guardians who cannot be pressured together is the defence. | **Built:** the delayed release above. **Planned:** Level 2, where a relay holds back a second secret. See [docs/DELAYED_RELEASE.md](docs/DELAYED_RELEASE.md). |
+| The delay and veto are procedural: they bind this tool, not the shares. | k colluding or coerced guardians using other software can still release at any moment. Choosing guardians who cannot be pressured together is the defence. | **Built:** the delayed release above, and Level 2, where relays hold back a token. See [docs/DELAYED_RELEASE.md](docs/DELAYED_RELEASE.md). |
 | Silence detection depends on guardians polling. The relay keeps alerts for 90 days, longer than the 37-day overdue deadline, and `poll` remembers the newest check-in it has seen. | A guardian who first polls more than 90 days after the owner's last check-in sees "no liveness signal received yet", never OVERDUE, because the relay has already forgotten the check-in. A liveness alert dated more than 24 hours in the future is ignored, so a forged one cannot hold OVERDUE off. | Fixed for any guardian who polls at least once within 90 days of a check-in. **Proposed** for the rest: poll on a schedule, and ask the owner or the other guardians when a guardian has been away. |
 | A share the guardian has not fetched within 90 days is gone from the relay. | A guardian who polls that late never receives their share. `distribute` refuses to run twice, so the owner would have to run `rotate`. | **Proposed:** guardians poll right after distribution, and send an acknowledgement so the owner learns each share arrived. `orizu status` does not show this today. |
 | Alerts are signed, but a guardian authenticates them only after pinning the owner key. | A guardian who has not polled a share or appointment accepts unsigned alerts, with a warning. The first one is trusted, so each person should check the printed fingerprint with the owner. | **Available:** `orizu appoint` sends the keys without rotating the evidence key. |

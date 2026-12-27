@@ -1,7 +1,6 @@
 # Delayed release with an owner veto
 
-Status: Level 1 (phases 1 to 4) is built; Level 2 and the release bundle are
-not. The decisions in section 8 were settled on 2026-12-21. Section 2 describes
+Status: Levels 1 and 2 (phases 1 to 5) are built; the release bundle is not. The decisions in section 8 were settled on 2026-12-21. Section 2 describes
 Orizu as it was before this work.
 
 ## 1. The problem

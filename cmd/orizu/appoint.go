@@ -30,10 +30,15 @@ func ownerKeys(cfg *config.Config, owner ed25519.PrivateKey) (recovery.SharePayl
 
 // appoint sends the owner's public keys, signed, to each of people, and
 // reports who could not be reached.
-func appoint(cfg *config.Config, owner ed25519.PrivateKey, people []config.Guardian) (failed []string, err error) {
+func appoint(cfg *config.Config, owner ed25519.PrivateKey, setID []byte, vaults []string, people []config.Guardian) (failed []string, err error) {
 	keys, err := ownerKeys(cfg, owner)
 	if err != nil {
 		return nil, err
+	}
+	// Alternates hold no share, so this is how they learn the key set.
+	keys.Fingerprint, keys.VaultRelays = setID, vaults
+	if len(vaults) > 0 {
+		keys.VaultThreshold = cfg.VaultThreshold
 	}
 	data, err := json.Marshal(keys)
 	if err != nil {
@@ -80,7 +85,15 @@ func runAppoint() error {
 	if err := confirmGuardianFingerprints(cfg); err != nil {
 		return err
 	}
-	failed, err := appoint(cfg, owner, cfg.Everyone())
+	// Only the relays this key set is registered with, not what config.json
+	// says now.
+	var vaults []string
+	for _, v := range st.Vaults {
+		if string(v.SetID) == string(st.SetID) {
+			vaults = v.Relays
+		}
+	}
+	failed, err := appoint(cfg, owner, st.SetID, vaults, cfg.Everyone())
 	if err != nil {
 		return err
 	}
