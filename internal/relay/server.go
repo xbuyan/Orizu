@@ -15,11 +15,10 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// maxAlertBodySize caps the accepted POST body. A sealed anonymous box for
-// this package's tiny Alert struct runs well under 200 bytes; this limit
-// is deliberately generous while still preventing an unbounded body from
-// being read into memory.
-const maxAlertBodySize = 4096
+// maxAlertBodySize caps the accepted POST body. Most alerts are a few
+// hundred bytes; an appointment carries the member list, which grows with
+// the number of guardians.
+const maxAlertBodySize = 64 * 1024
 
 // defaultRateLimit and defaultRateBurst set a sensible production
 // default. This relay serves exactly one owner and that owner's guardians (2 to

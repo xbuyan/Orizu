@@ -29,7 +29,19 @@ import (
 // is preimage-resistant, so it reveals nothing about the secret itself —
 // but lets Recover detect a bad reconstruction instead of silently
 // returning wrong bytes.
+// Member is one guardian or alternate, as the owner lists them.
+type Member struct {
+	ID        string `json:"id"`
+	BoxKey    []byte `json:"box_key"`
+	SignKey   []byte `json:"sign_key,omitempty"`
+	Alternate bool   `json:"alternate,omitempty"`
+}
+
 type SharePayload struct {
+	// Members and DelayDays let guardians check each other's release
+	// requests. They travel with the owner's keys.
+	Members   []Member `json:"members,omitempty"`
+	DelayDays int      `json:"delay_days,omitempty"`
 	// OwnerKey is the owner's Ed25519 public key, which guardians pin.
 	OwnerKey []byte `json:"owner_key,omitempty"`
 	// OwnerBoxKey is where messages to the owner are sealed.

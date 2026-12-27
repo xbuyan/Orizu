@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/xbuyan/orizu/alert"
 	"github.com/xbuyan/orizu/internal/config"
@@ -18,6 +19,12 @@ import (
 type pinFile struct {
 	PublicKey []byte `json:"owner_public_key"`
 	BoxKey    []byte `json:"owner_box_key,omitempty"`
+
+	// The owner's member list, and when they sent it.
+	Members   []recovery.Member `json:"members,omitempty"`
+	Threshold int               `json:"threshold,omitempty"`
+	DelayDays int               `json:"delay_days,omitempty"`
+	ListedAt  time.Time         `json:"listed_at,omitempty"`
 }
 
 // checkSignatures returns the alerts that may be acted on. The owner's key
@@ -53,10 +60,23 @@ func checkSignatures(w io.Writer, alerts []alert.Alert, pubKey *[32]byte, pinPat
 		if first {
 			signer = keys.OwnerKey
 		}
-		if !a.Verify(signer, pubKey) || (!first && (pin.BoxKey != nil || len(keys.OwnerBoxKey) != 32)) {
+		if !a.Verify(signer, pubKey) {
 			continue
 		}
-		pin.PublicKey, pin.BoxKey = signer, keys.OwnerBoxKey
+		// A newer signed list replaces the old one; an older one, resent
+		// by someone else, does not.
+		newKey := pin.BoxKey == nil && len(keys.OwnerBoxKey) == 32
+		newList := len(keys.Members) > 0 && a.Timestamp.After(pin.ListedAt)
+		if !first && !newKey && !newList {
+			continue
+		}
+		pin.PublicKey = signer
+		if newKey {
+			pin.BoxKey = keys.OwnerBoxKey
+		}
+		if newList {
+			pin.Members, pin.Threshold, pin.DelayDays, pin.ListedAt = keys.Members, keys.Threshold, keys.DelayDays, a.Timestamp
+		}
 		if err := savePin(pinPath, pin); err != nil {
 			return nil, err
 		}

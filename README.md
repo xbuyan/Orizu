@@ -140,7 +140,14 @@ is only truly revocable once the token is retired.
 Alternates are optional: list them under `"alternates"` in `config.json`, set
 up like guardians. They hold no share. `orizu appoint` sends your public keys
 to everyone, and check-ins reach alternates too. Vetoes, and reading your own
-inbox, arrive with the request commands, which are not built yet.
+inbox, come with the owner commands, which are not built yet.
+
+Delayed release, first half: once guardians have sign keys, you have run
+`orizu appoint`, and the relay runs with `-senders`, guardians can
+`orizu-guardian request` and `status`, and `recover` refuses until a request
+has waited out the delay (`delay_days`, default 14). **You cannot veto yet, so
+do not rely on this for real evidence.** The check is made by this tool only:
+k people with their shares and other software are not delayed.
 
 ## Limits and planned fixes
 
@@ -151,7 +158,7 @@ been reproduced with a test.
 
 | Gap | Why it matters | Fix |
 | --- | --- | --- |
-| Any k guardians can release at any moment. `recover` does not check overdue status, and nothing delays a release or lets the owner veto it. | Colluding or coerced guardians can release evidence while the owner is alive and well. Choosing k and guardians who cannot be pressured together is the only defence today. | **Planned:** a delayed release that the owner or an alternate can veto, tied to Orizu's trigger. See [docs/DELAYED_RELEASE.md](docs/DELAYED_RELEASE.md), the design, with its decisions settled. The rules are written and tested (`release`), but no command uses them yet. |
+| Any k guardians can release at any moment. `recover` does not check overdue status, and nothing delays a release or lets the owner veto it. | Colluding or coerced guardians can release evidence while the owner is alive and well. Choosing k and guardians who cannot be pressured together is the only defence today. | **Planned:** a delayed release that the owner or an alternate can veto, tied to Orizu's trigger. See [docs/DELAYED_RELEASE.md](docs/DELAYED_RELEASE.md), the design, with its decisions settled. The rules are written and tested (`release`), and guardians can file requests; the owner's veto and hold commands are still to come. |
 | Silence detection depends on guardians polling. The relay keeps alerts for 90 days, longer than the 37-day overdue deadline, and `poll` remembers the newest check-in it has seen. | A guardian who first polls more than 90 days after the owner's last check-in sees "no liveness signal received yet", never OVERDUE, because the relay has already forgotten the check-in. A liveness alert dated more than 24 hours in the future is ignored, so a forged one cannot hold OVERDUE off. | Fixed for any guardian who polls at least once within 90 days of a check-in. **Proposed** for the rest: poll on a schedule, and ask the owner or the other guardians when a guardian has been away. |
 | A share the guardian has not fetched within 90 days is gone from the relay. | A guardian who polls that late never receives their share. `distribute` refuses to run twice, so the owner would have to run `rotate`. | **Proposed:** guardians poll right after distribution, and send an acknowledgement so the owner learns each share arrived. `orizu status` does not show this today. |
 | Alerts are signed, but a guardian authenticates them only after pinning the owner key. | A guardian who has not polled a share or appointment accepts unsigned alerts, with a warning. The first one is trusted, so each person should check the printed fingerprint with the owner. | **Available:** `orizu appoint` sends the keys without rotating the evidence key. |

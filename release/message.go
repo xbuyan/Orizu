@@ -75,6 +75,9 @@ func (m Message) Sign(key ed25519.PrivateKey) Message {
 	return m
 }
 
+// Verify reports whether key signed m.
+func (m Message) Verify(key ed25519.PublicKey) bool { return m.signedBy(key) }
+
 func (m Message) signedBy(key ed25519.PublicKey) bool {
 	return len(key) == ed25519.PublicKeySize && ed25519.Verify(key, m.signedBytes(), m.Signature)
 }

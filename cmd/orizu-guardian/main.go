@@ -25,6 +25,10 @@ func main() {
 		err = runKeygen()
 	case "signkey":
 		err = runSignKey()
+	case "request":
+		err = runRequest()
+	case "status":
+		err = runStatus()
 	case "poll":
 		err = runPoll()
 	case "recover":
@@ -41,5 +45,5 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: orizu-guardian <keygen|signkey|poll|recover>")
+	fmt.Fprintln(os.Stderr, "Usage: orizu-guardian <keygen|signkey|poll|request|status|recover>")
 }

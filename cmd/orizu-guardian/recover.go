@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/xbuyan/orizu/recovery"
 )
@@ -61,6 +62,19 @@ func runRecover() error {
 		if err := json.Unmarshal(data, &payloads[i]); err != nil {
 			return fmt.Errorf("parsing %s: %w", path, err)
 		}
+	}
+
+	c, err := loadContext()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Note:", err)
+		c = nil
+	} else if err := pollTo(os.Stderr); err != nil {
+		fmt.Fprintln(os.Stderr, "Warning: could not reach the relay; judging by what was seen before:", err)
+	} else if c, err = loadContext(); err != nil {
+		return err
+	}
+	if err := releaseGate(os.Stderr, c, time.Now()); err != nil {
+		return err
 	}
 
 	secret, err := recovery.Recover(payloads)

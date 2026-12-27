@@ -54,6 +54,8 @@ type Config struct {
 	// Alternates hold no share. They are told what guardians are told and
 	// will be able to veto a release.
 	Alternates []Guardian `json:"-"`
+	// DelayDays is the release waiting period, 3 to 90; 0 means 14.
+	DelayDays int `json:"-"`
 }
 
 // Everyone returns the guardians followed by the alternates.
@@ -67,6 +69,7 @@ type configJSON struct {
 	Threshold  int            `json:"threshold,omitempty"`
 	Guardians  []guardianJSON `json:"guardians"`
 	Alternates []guardianJSON `json:"alternates,omitempty"`
+	DelayDays  int            `json:"delay_days,omitempty"`
 }
 
 // Sentinel errors returned by this package.
@@ -129,6 +132,9 @@ func Load(path string) (*Config, error) {
 		}
 		return out, nil
 	}
+	if raw.DelayDays != 0 && (raw.DelayDays < 3 || raw.DelayDays > 90) {
+		return nil, errors.New("config: delay_days must be between 3 and 90")
+	}
 	guardians, err := parse(raw.Guardians)
 	if err != nil {
 		return nil, err
@@ -138,7 +144,7 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 
-	return &Config{RelayURL: raw.RelayURL, PostToken: raw.PostToken, Guardians: guardians, Threshold: threshold, Alternates: alternates}, nil
+	return &Config{RelayURL: raw.RelayURL, PostToken: raw.PostToken, Guardians: guardians, Threshold: threshold, Alternates: alternates, DelayDays: raw.DelayDays}, nil
 }
 
 // Fingerprint computes a short, human-comparable representation of a

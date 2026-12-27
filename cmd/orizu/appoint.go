@@ -15,18 +15,23 @@ import (
 
 // ownerKeys is what others need to check the owner's signatures and to seal
 // messages to the owner's inbox.
-func ownerKeys(owner ed25519.PrivateKey) (recovery.SharePayload, error) {
+func ownerKeys(cfg *config.Config, owner ed25519.PrivateKey) (recovery.SharePayload, error) {
 	boxPub, _, err := identity.BoxKey(owner)
 	if err != nil {
 		return recovery.SharePayload{}, fmt.Errorf("deriving inbox key: %w", err)
 	}
-	return recovery.SharePayload{OwnerKey: owner.Public().(ed25519.PublicKey), OwnerBoxKey: boxPub[:]}, nil
+	keys := recovery.SharePayload{OwnerKey: owner.Public().(ed25519.PublicKey), OwnerBoxKey: boxPub[:],
+		Threshold: cfg.Threshold, DelayDays: cfg.DelayDays}
+	for i, g := range cfg.Everyone() {
+		keys.Members = append(keys.Members, recovery.Member{ID: g.ID, BoxKey: g.PubKey[:], SignKey: g.SignKey, Alternate: i >= len(cfg.Guardians)})
+	}
+	return keys, nil
 }
 
 // appoint sends the owner's public keys, signed, to each of people, and
 // reports who could not be reached.
 func appoint(cfg *config.Config, owner ed25519.PrivateKey, people []config.Guardian) (failed []string, err error) {
-	keys, err := ownerKeys(owner)
+	keys, err := ownerKeys(cfg, owner)
 	if err != nil {
 		return nil, err
 	}

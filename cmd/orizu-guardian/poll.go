@@ -12,6 +12,7 @@ import (
 	"github.com/xbuyan/orizu/alert"
 	"github.com/xbuyan/orizu/internal/relay"
 	"github.com/xbuyan/orizu/recovery"
+	"github.com/xbuyan/orizu/release"
 	"github.com/xbuyan/orizu/trigger"
 )
 
@@ -31,7 +32,11 @@ import (
 // or duress signal — including whether and when to actually combine
 // shares with the other guardians (see `orizu-guardian recover`) —
 // remains a human decision. See trigger's package doc.
-func runPoll() error {
+func runPoll() error { return pollTo(os.Stdout) }
+
+// pollTo is runPoll with a chosen output, so recover can keep stdout for
+// the key alone.
+func pollTo(w io.Writer) error {
 	kf, err := loadKeyFile()
 	if err != nil {
 		return err
@@ -58,7 +63,7 @@ func runPoll() error {
 	if err != nil {
 		return err
 	}
-	return pollReport(os.Stdout, blobs, pubKey, privKey, statePath, time.Now(), saveShare)
+	return pollReport(w, blobs, pubKey, privKey, statePath, time.Now(), saveShare)
 }
 
 // pollReport opens blobs, prints what each one is, saves any share with
@@ -66,6 +71,7 @@ func runPoll() error {
 // tests can drive it with a fixed clock and a real relay store.
 func pollReport(w io.Writer, blobs [][]byte, pubKey, privKey *[32]byte, statePath string, now time.Time, save func(alert.Alert) error) error {
 	var opened []alert.Alert
+	var messages []release.Message
 	if len(blobs) == 0 {
 		fmt.Fprintln(w, "No alerts waiting at the relay.")
 	} else {
@@ -81,11 +87,23 @@ func pollReport(w io.Writer, blobs [][]byte, pubKey, privKey *[32]byte, statePat
 			fmt.Fprintf(w, "  [%d] could not decrypt (%v) — possibly not intended for you, or corrupted\n", i+1, err)
 			continue
 		}
+		// Release messages carry their own signature, not the owner's.
+		if a.Type == alert.Release {
+			var m release.Message
+			if json.Unmarshal(a.Data, &m) == nil {
+				messages = append(messages, m)
+				fmt.Fprintf(w, "  [%d] release %s from %s\n", i+1, m.Kind, m.From)
+			}
+			continue
+		}
 		opened = append(opened, a)
 	}
 
 	opened, err := checkSignatures(w, opened, pubKey, filepath.Join(filepath.Dir(statePath), "owner.json"))
 	if err != nil {
+		return err
+	}
+	if err := record(filepath.Dir(statePath), opened, messages, now); err != nil {
 		return err
 	}
 	for i, a := range opened {
@@ -184,4 +202,20 @@ func saveShare(a alert.Alert) error {
 	// 0600: this file holds actual secret material — one guardian's
 	// fraction of the protected secret, plus its (non-secret) fingerprint.
 	return os.WriteFile(path, data, 0o600)
+}
+
+// record adds what this poll verified to the release ledger. Without a
+// pinned owner nothing is verified, so nothing is recorded.
+func record(dir string, verified []alert.Alert, messages []release.Message, now time.Time) error {
+	var pin pinFile
+	if err := readJSON(filepath.Join(dir, "owner.json"), &pin); err != nil || pin.PublicKey == nil {
+		return err
+	}
+	path := filepath.Join(dir, "release.json")
+	var l ledger
+	if err := readJSON(path, &l); err != nil {
+		return err
+	}
+	l.add(pin, verified, messages, now)
+	return writeJSON(path, l)
 }

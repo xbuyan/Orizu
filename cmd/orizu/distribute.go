@@ -132,7 +132,7 @@ func generateAndDistributeKeypair(cfg *config.Config, owner ed25519.PrivateKey) 
 	// recovery's package doc for why this matters.
 	fingerprint := recovery.Fingerprint(privKey[:])
 
-	keys, err := ownerKeys(owner)
+	keys, err := ownerKeys(cfg, owner)
 	if err != nil {
 		return pubKey, nil, err
 	}
