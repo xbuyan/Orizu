@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"time"
 
 	"github.com/xbuyan/orizu/alert"
@@ -111,6 +113,14 @@ func pollReport(w io.Writer, blobs [][]byte, pubKey, privKey *[32]byte, statePat
 		return err
 	}
 	reportOwnerDuress(w, pin, messages)
+	// The relay returns alerts in no particular order, and still holds the
+	// shares from before a rotate. Only the newest share may be saved.
+	var newestShare time.Time
+	for _, a := range opened {
+		if a.Type == alert.Share && a.Timestamp.After(newestShare) {
+			newestShare = a.Timestamp
+		}
+	}
 	for i, a := range opened {
 		switch a.Type {
 		case alert.Duress:
@@ -120,7 +130,11 @@ func pollReport(w io.Writer, blobs [][]byte, pubKey, privKey *[32]byte, statePat
 		case alert.Appointment:
 			fmt.Fprintf(w, "  [%d] the owner's keys, sent %s\n", i+1, a.Timestamp.Format("2006-01-02 15:04:05 MST"))
 		case alert.Share:
-			if err := save(a); err != nil {
+			if a.Timestamp.Before(newestShare) {
+				fmt.Fprintf(w, "  [%d] an older share, sent %s, ignored\n", i+1, a.Timestamp.Format("2006-01-02 15:04:05 MST"))
+			} else if err := save(a); errors.Is(err, errShareSaved) {
+				fmt.Fprintf(w, "  [%d] the share you already have\n", i+1)
+			} else if err != nil {
 				fmt.Fprintf(w, "  [%d] received a share but failed to save it: %v\n", i+1, err)
 			} else {
 				fmt.Fprintf(w, "  [%d] Shamir share received and saved at %s\n", i+1, a.Timestamp.Format("2006-01-02 15:04:05 MST"))
@@ -180,6 +194,8 @@ func sharePath() (string, error) {
 	return dir + "/share.json", nil
 }
 
+var errShareSaved = errors.New("this share is already saved")
+
 // saveShare decodes a's Data as a recovery.SharePayload and writes it to
 // disk. Refuses to overwrite an existing saved share — receiving a second
 // Share alert for what should be a one-time setup event is unusual enough
@@ -195,7 +211,11 @@ func saveShare(a alert.Alert) error {
 	if err != nil {
 		return err
 	}
+	var old recovery.SharePayload
 	if _, err := os.Stat(path); err == nil {
+		if readJSON(path, &old) == nil && reflect.DeepEqual(old.Share, payload.Share) && bytes.Equal(old.Fingerprint, payload.Fingerprint) {
+			return errShareSaved
+		}
 		return fmt.Errorf("a share is already saved at %s — refusing to overwrite; "+
 			"if the owner genuinely redistributed shares, confirm with them before replacing it", path)
 	}
