@@ -1,7 +1,7 @@
 // Package release is Level 1 of Orizu's delayed release: the signed
 // request, veto and hold messages, and the rules that turn them into a
-// state. It is pure: no files, no network, no clock of its own. No command
-// uses it yet. See docs/DELAYED_RELEASE.md.
+// state. It is pure: no files, no network, no clock of its own. See
+// docs/DELAYED_RELEASE.md.
 package release
 
 import (

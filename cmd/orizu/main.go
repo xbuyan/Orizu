@@ -37,6 +37,12 @@ func main() {
 		err = runRetry()
 	case "rotate":
 		err = runRotate()
+	case "veto":
+		err = runVeto()
+	case "hold":
+		err = runHold()
+	case "watch":
+		err = runWatch()
 	default:
 		usage()
 		os.Exit(1)
@@ -49,5 +55,5 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: orizu <init|upgrade|senders|appoint|checkin|status|distribute|retry|rotate>")
+	fmt.Fprintln(os.Stderr, "Usage: orizu <init|upgrade|senders|appoint|checkin|status|distribute|retry|rotate|veto|hold|watch>")
 }

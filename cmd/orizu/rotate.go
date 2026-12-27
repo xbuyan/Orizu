@@ -89,7 +89,7 @@ func runRotate() error {
 		return err
 	}
 
-	pubKey, sent, err := generateAndDistributeKeypair(cfg, owner)
+	pubKey, setID, sent, err := generateAndDistributeKeypair(cfg, owner)
 	if err != nil {
 		return fmt.Errorf("rotation failed partway through: %w (do not assume the old key is safely retired — "+
 			"check which guardians received a new share before deciding how to proceed)", err)
@@ -105,6 +105,11 @@ func runRotate() error {
 	}
 	if err := os.WriteFile(pubKeyPath, pubKeyData, 0o644); err != nil {
 		return fmt.Errorf("writing public key: %w", err)
+	}
+
+	st.SetID = setID
+	if err := saveState(st); err != nil {
+		return err
 	}
 
 	marker := distributionMarker{DistributedAt: time.Now(), GuardianIDs: sent}

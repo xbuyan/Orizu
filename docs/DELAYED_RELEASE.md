@@ -1,7 +1,8 @@
 # Delayed release with an owner veto
 
-Status: decided, not yet built. No code yet. The decisions in section 8 were
-settled on 2026-12-21.
+Status: Level 1 (phases 1 to 4) is built; Level 2 and the release bundle are
+not. The decisions in section 8 were settled on 2026-12-21. Section 2 describes
+Orizu as it was before this work.
 
 ## 1. The problem
 
@@ -200,7 +201,7 @@ previous one's tests pass.
 
 ## 8. Decisions
 
-Settled on 2026-12-21. None of this is built yet.
+Settled on 2026-12-21.
 
 1. **Enforcement level.** Level 1 first, with the Level 2 formats frozen now
    and Level 2 built later.
@@ -233,11 +234,23 @@ Settled while writing the library (`release`), and open to change:
 - Duress shortens the delay even for a request already pending, so one that has
   waited 48 hours matures at once.
 
+Settled while writing the owner commands, and open to change:
+
+- `veto`, `hold` and `watch` count as a check-in, because each needs the
+  passphrase. Under duress they warn the guardians, and look the same.
+- The owner's screen and `release.json` never hold a request's reason. The
+  owner is told "as soon as 48 hours" whatever the reason.
+- A veto or hold is recorded as sent only when every guardian and alternate
+  could be posted to.
+- `watch` asks for the passphrase once and keeps only the inbox key in memory.
+
 ## 9. What this does not solve
 
 - Guardians who are willing to wait, and the owner dead: release follows.
   That is the point.
 - k guardians using their own software at Level 1.
 - A coerced owner who vetoes under a normal passphrase.
+- A coercer who makes the owner run `checkin` or `status` after guardians have
+  filed sees that they filed, and may guess that the owner signalled.
 - Clock trouble beyond the 24-hour skew allowance already used for liveness.
 - Where the Aegis records come from when evidence is released (phase 6).

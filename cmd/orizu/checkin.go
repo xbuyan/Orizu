@@ -46,18 +46,19 @@ func runCheckIn() error {
 	}
 
 	now := time.Now()
-	s.LastCheckIn = now
-	if err := saveState(s); err != nil {
-		return err
-	}
 
 	// Best-effort: a relay/network failure here must not change what is
 	// printed, or the screen output itself would leak information to
 	// anyone watching. Failures are queued for retry rather than lost —
 	// see notifyGuardians.
-	notifyGuardians(priv, duress, now)
+	if err := recordCheckIn(s, priv, duress, now); err != nil {
+		return err
+	}
 
 	fmt.Println("Checked in.")
+	if cfg, err := loadConfig(); err == nil {
+		showRequests(os.Stdout, cfg, priv, now)
+	}
 	return nil
 }
 

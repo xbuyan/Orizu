@@ -25,9 +25,8 @@ table pairs each gap with its fix; this file keeps the reasoning.
   losing n-k+1 shares destroys the evidence permanently. A lower k survives
   lost shares but lets any k colluding or coerced guardians release without
   the owner. `orizu distribute` and `orizu rotate` print both consequences
-  before anything is sent. Nothing in Orizu yet delays or lets the owner veto
-  a release by k guardians; that is a planned design (a delayed release the
-  owner can cancel).
+  before anything is sent. A release by k guardians through Orizu's tool waits
+  out a delay the owner can veto or hold; other software is not delayed.
 
 ## Mitigated since the first draft
 
@@ -52,8 +51,15 @@ table pairs each gap with its fix; this file keeps the reasoning.
 
 ## Open gaps (details and planned fixes are in the README)
 
-- **Early release by k guardians.** Nothing checks overdue status before
-  `recover`, and nothing delays or vetoes a release.
+- **Early release by k guardians.** The delay, veto and hold are checked by
+  `orizu-guardian recover` only. k guardians with other software, or with a
+  set that has no sign keys, are not delayed.
+- **A coercer can see that guardians filed.** `checkin` and `status` list
+  requests, without the reason. A request filed while the owner is on time
+  suggests a duress signal.
+- **A veto needs delivery.** A guardian who has not polled since it was sent
+  does not have it. `recover` polls first, and judges by what it saw before if
+  the relay cannot be reached.
 - **Overdue detection depends on polling.** A guardian who first polls more
   than 90 days after the owner's last check-in sees "no liveness signal
   received yet", not OVERDUE, because the relay has forgotten it.

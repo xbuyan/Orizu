@@ -106,6 +106,11 @@ func pollReport(w io.Writer, blobs [][]byte, pubKey, privKey *[32]byte, statePat
 	if err := record(filepath.Dir(statePath), opened, messages, now); err != nil {
 		return err
 	}
+	var pin pinFile
+	if err := readJSON(filepath.Join(filepath.Dir(statePath), "owner.json"), &pin); err != nil {
+		return err
+	}
+	reportOwnerDuress(w, pin, messages)
 	for i, a := range opened {
 		switch a.Type {
 		case alert.Duress:

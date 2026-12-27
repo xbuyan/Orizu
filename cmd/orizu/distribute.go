@@ -109,19 +109,19 @@ type evidencePubKeyFile struct {
 // the PUBLIC key forever (harmless — sealed-box encryption to a pubkey
 // needs no secret), while the PRIVATE key is split k-of-n among guardians
 // and never touches disk on the owner's machine at all.
-func generateAndDistributeKeypair(cfg *config.Config, owner ed25519.PrivateKey) (pubKey [32]byte, sent []string, err error) {
+func generateAndDistributeKeypair(cfg *config.Config, owner ed25519.PrivateKey) (pubKey [32]byte, setID []byte, sent []string, err error) {
 	pub, privKey, err := box.GenerateKey(rand.Reader)
 	if err != nil {
-		return pubKey, nil, fmt.Errorf("generating keypair: %w", err)
+		return pubKey, nil, nil, fmt.Errorf("generating keypair: %w", err)
 	}
 	pubKey = *pub
 
 	shares, err := shamir.SplitKN(privKey[:], cfg.Threshold, len(cfg.Guardians))
 	if err != nil {
-		return pubKey, nil, fmt.Errorf("splitting private key: %w", err)
+		return pubKey, nil, nil, fmt.Errorf("splitting private key: %w", err)
 	}
 	if len(shares) != len(cfg.Guardians) {
-		return pubKey, nil, fmt.Errorf("internal error: %d shares for %d guardians — these must match", len(shares), len(cfg.Guardians))
+		return pubKey, nil, nil, fmt.Errorf("internal error: %d shares for %d guardians — these must match", len(shares), len(cfg.Guardians))
 	}
 
 	// Computed once, before the private key goes out of scope, and
@@ -134,7 +134,7 @@ func generateAndDistributeKeypair(cfg *config.Config, owner ed25519.PrivateKey) 
 
 	keys, err := ownerKeys(cfg, owner)
 	if err != nil {
-		return pubKey, nil, err
+		return pubKey, nil, nil, err
 	}
 
 	client := relay.NewClient(cfg.RelayURL, cfg.PostToken).WithSigner(owner)
@@ -145,13 +145,13 @@ func generateAndDistributeKeypair(cfg *config.Config, owner ed25519.PrivateKey) 
 		payload.Share, payload.Fingerprint, payload.Threshold = shares[i], fingerprint, cfg.Threshold
 		shareData, err := json.Marshal(payload)
 		if err != nil {
-			return pubKey, sent, fmt.Errorf("encoding share for %s: %w", guardian.ID, err)
+			return pubKey, nil, sent, fmt.Errorf("encoding share for %s: %w", guardian.ID, err)
 		}
 
 		a := alert.NewShareAlert(shareData, now)
 		sealed, err := alert.Seal(a.Sign(owner, &guardian.PubKey), &guardian.PubKey)
 		if err != nil {
-			return pubKey, sent, fmt.Errorf("sealing share for %s: %w", guardian.ID, err)
+			return pubKey, nil, sent, fmt.Errorf("sealing share for %s: %w", guardian.ID, err)
 		}
 
 		if err := client.Post(guardian.ID, sealed); err != nil {
@@ -160,7 +160,7 @@ func generateAndDistributeKeypair(cfg *config.Config, owner ed25519.PrivateKey) 
 			// receive their share, since without it the threshold may
 			// never be satisfied. Stop rather than silently
 			// half-distribute.
-			return pubKey, sent, fmt.Errorf("delivering share to %s failed: %w (already sent to: %v — do not assume they can be combined; consider re-running once the issue is fixed, after checking whether already-sent guardians should discard their share)", guardian.ID, err, sent)
+			return pubKey, nil, sent, fmt.Errorf("delivering share to %s failed: %w (already sent to: %v — do not assume they can be combined; consider re-running once the issue is fixed, after checking whether already-sent guardians should discard their share)", guardian.ID, err, sent)
 		}
 		sent = append(sent, guardian.ID)
 	}
@@ -174,7 +174,7 @@ func generateAndDistributeKeypair(cfg *config.Config, owner ed25519.PrivateKey) 
 	// privKey and shares fall out of scope here — this is the only place
 	// the private key ever exists on the owner's machine, and this
 	// function never writes it to disk.
-	return pubKey, sent, nil
+	return pubKey, fingerprint, sent, nil
 }
 
 // printTrustSummary tells the owner, in plain words, what the configured
@@ -231,7 +231,7 @@ func runDistribute() error {
 		return err
 	}
 
-	pubKey, sent, err := generateAndDistributeKeypair(cfg, owner)
+	pubKey, setID, sent, err := generateAndDistributeKeypair(cfg, owner)
 	if err != nil {
 		return err
 	}
@@ -249,6 +249,11 @@ func runDistribute() error {
 		// be world-readable — it needs to be, since Sentinel's encrypt
 		// step reads it routinely.
 		return fmt.Errorf("writing public key: %w", err)
+	}
+
+	st.SetID = setID
+	if err := saveState(st); err != nil {
+		return err
 	}
 
 	marker := distributionMarker{DistributedAt: time.Now(), GuardianIDs: sent}

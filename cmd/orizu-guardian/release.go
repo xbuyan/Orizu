@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
@@ -258,6 +259,88 @@ func runRequest() error {
 	return nil
 }
 
+// newVeto builds an alternate's veto of the requests seen, if it would still
+// delay the release.
+func (c *guardianContext) newVeto(key ed25519.PrivateKey, now time.Time) (release.Message, error) {
+	m := release.Message{Kind: release.Veto, SetID: c.setID, From: c.kf.ID, SignedAt: now.Unix()}
+	for _, old := range c.ledger.Messages {
+		if old.Kind == release.Request && bytes.Equal(old.SetID, c.setID) {
+			m.Answers = append(m.Answers, old.ID())
+		}
+	}
+	m = m.Sign(key)
+	before, err := c.ledger.evaluate(c.pin, c.setID, now)
+	if err != nil {
+		return m, err
+	}
+	with := c.ledger
+	with.Messages = append(slices.Clone(with.Messages), m)
+	after, err := with.evaluate(c.pin, c.setID, now)
+	if err != nil {
+		return m, err
+	}
+	switch {
+	case before.Phase == release.Idle:
+		return m, errors.New("there is nothing to veto: not enough guardians have asked")
+	case before.Phase == release.Mature:
+		return m, errors.New("too late: the waiting period is over")
+	case before.Phase == release.Pending && !after.MatureAt.After(before.MatureAt):
+		return m, fmt.Errorf("a veto would not delay the release now: alternates can restart the wait only %d times", release.MaxAlternateVetos)
+	}
+	return m, nil
+}
+
+func runVeto() error {
+	c, err := refresh()
+	if err != nil {
+		return err
+	}
+	if !c.pin.delayedReleaseReady() {
+		return errors.New("delayed release is not set up: the owner must add sign_key for enough guardians and run `orizu appoint`")
+	}
+	seed, err := decode32(c.kf.SignSeed)
+	if err != nil {
+		return errors.New("you have no signing key: run `orizu-guardian signkey` and send the owner the result")
+	}
+	key := ed25519.NewKeyFromSeed(seed[:])
+	if !c.pin.rules(c.setID).Alternates[c.kf.ID].Equal(key.Public()) {
+		return errors.New("only an alternate on the owner's list, with their current signing key, can veto")
+	}
+	if c.setID == nil {
+		return errors.New("there is nothing to veto: no request seen")
+	}
+	now := time.Now()
+	m, err := c.newVeto(key, now)
+	if err != nil {
+		return err
+	}
+	// Deliver first: a veto that did not arrive must not look as if it had.
+	if err := send(c, key, m); err != nil {
+		return err
+	}
+	c.ledger.add(c.pin, nil, []release.Message{m}, now)
+	if err := writeJSON(filepath.Join(c.dir, "release.json"), c.ledger); err != nil {
+		return err
+	}
+	st, err := c.ledger.evaluate(c.pin, c.setID, now)
+	if err != nil {
+		return err
+	}
+	describe(os.Stdout, st, c.pin.Threshold)
+	return nil
+}
+
+// reportOwnerDuress tells the guardian about genuine owner messages that
+// were signed under duress.
+func reportOwnerDuress(w io.Writer, pin pinFile, messages []release.Message) {
+	for _, m := range messages {
+		if m.From == release.Owner && m.UnderDuress != 0 && m.Verify(pin.PublicKey) {
+			fmt.Fprintf(w, "  *** DURESS: the owner sent a %s under duress at %s. It does not count. ***\n",
+				m.Kind, time.Unix(m.SignedAt, 0).Format("2006-01-02 15:04 MST"))
+		}
+	}
+}
+
 // send seals a release message to the owner and every other member.
 func send(c *guardianContext, key ed25519.PrivateKey, m release.Message) error {
 	data, err := json.Marshal(m)
@@ -291,9 +374,9 @@ func send(c *guardianContext, key ed25519.PrivateKey, m release.Message) error {
 	}
 	if len(failed) > 0 {
 		slices.Sort(failed)
-		return fmt.Errorf("your request was not delivered to: %s. The relay must be run with -senders; run `request` again", strings.Join(failed, "; "))
+		return fmt.Errorf("your %s was not delivered to: %s. The relay must be run with -senders; run it again", m.Kind, strings.Join(failed, "; "))
 	}
-	fmt.Println("Request sent to the owner and the others.")
+	fmt.Printf("Your %s was sent to the owner and the others.\n", m.Kind)
 	return nil
 }
 

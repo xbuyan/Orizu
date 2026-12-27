@@ -17,6 +17,8 @@ import (
 type ownerState struct {
 	Identity    *identity.Identity `json:"identity"`
 	LastCheckIn time.Time          `json:"last_check_in"`
+	// SetID names the distributed key set, for vetoes and holds.
+	SetID []byte `json:"set_id,omitempty"`
 }
 
 var errOldState = errors.New("state.json was written by an older Orizu; run `orizu upgrade` once")

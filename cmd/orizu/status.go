@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/xbuyan/orizu/checkin"
@@ -31,5 +32,21 @@ func runStatus() error {
 	} else {
 		fmt.Println("Status: OK — deadline", deadline.Format(time.RFC3339))
 	}
+
+	in, err := loadInbox()
+	if err != nil {
+		return err
+	}
+	fmt.Println()
+	if in.FetchedAt.IsZero() {
+		fmt.Println("Release requests have not been looked for yet: run `orizu checkin`.")
+		return nil
+	}
+	fmt.Println("Release requests, as last looked for", in.FetchedAt.Format("2006-01-02 15:04 MST")+":")
+	threshold := 0
+	if cfg, err := loadConfig(); err == nil {
+		threshold = cfg.Threshold
+	}
+	in.report(os.Stdout, threshold, now)
 	return nil
 }

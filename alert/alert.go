@@ -16,6 +16,7 @@
 package alert
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -69,6 +70,9 @@ type Alert struct {
 	Signature []byte `json:"sig,omitempty"`
 }
 
+// padBlock is what a sealed alert's plaintext is padded to a multiple of.
+const padBlock = 256
+
 // Sentinel errors returned by this package.
 var (
 	ErrDecryptionFailed = errors.New("alert: failed to open sealed alert (wrong key or corrupted data)")
@@ -81,6 +85,11 @@ func Seal(a Alert, guardianPubKey *[32]byte) ([]byte, error) {
 	plaintext, err := json.Marshal(a)
 	if err != nil {
 		return nil, err
+	}
+	// Pad with spaces, which JSON ignores, so that a relay cannot tell a
+	// duress alert from a liveness one by its length.
+	if over := len(plaintext) % padBlock; over != 0 {
+		plaintext = append(plaintext, bytes.Repeat([]byte{' '}, padBlock-over)...)
 	}
 	return box.SealAnonymous(nil, plaintext, guardianPubKey, rand.Reader)
 }
