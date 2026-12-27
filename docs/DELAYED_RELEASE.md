@@ -175,6 +175,17 @@ decision 2 requires the overdue-or-duress condition.
 - Costs: relay operators become semi-trusted for availability and see request
   metadata; a lost R (all relays gone, no backup) destroys the evidence.
 
+Settled on 2026-12-27:
+
+- Level 2 is opt-in. Level 1 stays the default, and an existing set moves to
+  Level 2 through `rotate`.
+- The token is split 2 of 3 relays by default, configurable up to 10.
+- The owner gets a printed backup of the token.
+- Built in this order: the cryptography (package `vault`), then the relay,
+  then the commands.
+- A relay must time each request by when it received it, never by the
+  `signed_at` a guardian wrote, or a backdated request would skip the wait.
+
 ## 7. Phased build order
 
 Before phase 1, a browser prototype of the Level 1 flow (request, wait on a
